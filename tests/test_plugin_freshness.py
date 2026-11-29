@@ -9,6 +9,8 @@ GitHub is never called: `run` is a stand-in, and each case builds a folder shape
 
 import io
 import json
+import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -49,6 +51,7 @@ class Gh:
 
     def __call__(self, cmd, **kw):
         self.calls.append(cmd)
+        self.kwargs = kw
         if self.raises:
             raise self.raises
         return subprocess.CompletedProcess(cmd, self.code, self.out, "")
@@ -91,6 +94,45 @@ class Note(unittest.TestCase):
             gh = Gh()
             self.assertIsNone(plugin_freshness.freshness(root, project, gh))
             self.assertEqual(gh.calls, [])
+
+    def test_the_gh_call_is_exact_and_gets_a_ten_second_limit(self):
+        root, project = install()
+        gh = Gh("2\n")
+        plugin_freshness.freshness(root, project, gh)
+        self.assertEqual(gh.calls, [["gh", "api", "repos/someone/thing/compare/116bc6452d66...HEAD",
+                                     "--jq", ".ahead_by"]])
+        self.assertEqual(gh.kwargs, {"capture_output": True, "text": True, "timeout": 10})
+
+    def test_a_plugin_not_enabled_for_the_project_is_updated_at_user_scope(self):
+        root, project = install(project_enabled=True)
+        settings = project / ".claude" / "settings.json"
+        settings.write_text(json.dumps({"enabledPlugins": {"gogogo@vorski-skills": False}}), encoding="utf-8")
+        self.assertTrue(plugin_freshness.freshness(root, project, Gh("2\n")).endswith("--scope user, then restart"))
+
+    def test_main_prints_the_note_for_its_own_folder_and_the_project_folder(self):
+        out = io.StringIO()
+        with mock.patch.object(plugin_freshness, "freshness", return_value="NOTE") as fresh, \
+                mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": "/some/project"}), redirect_stdout(out):
+            code = plugin_freshness.main()
+        self.assertEqual((code, out.getvalue()), (0, "NOTE\n"))
+        self.assertEqual(fresh.call_args.args, (SCRIPTS.parent, Path("/some/project")))
+
+    def test_run_as_a_script_in_an_install_folder_prints_the_note(self):
+        root, project = install(project_enabled=True)
+        (root / "scripts").mkdir()
+        (root / "scripts" / "plugin_freshness.py").write_text(
+            (SCRIPTS / "plugin_freshness.py").read_text(encoding="utf-8"), encoding="utf-8")
+        bin_dir = project.parent / "bin"
+        bin_dir.mkdir()
+        fake = bin_dir / "gh"
+        fake.write_text("#!/bin/sh\necho 3\n", encoding="utf-8")
+        fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=str(project), PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+        done = subprocess.run([sys.executable, str(root / "scripts" / "plugin_freshness.py")],
+                              capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual(done.stdout, "gogogo 116bc64 is 3 commits behind: run claude plugin marketplace update "
+                         "vorski-skills && claude plugin update gogogo@vorski-skills --scope project, then restart\n")
 
     def test_main_never_prints_a_traceback_or_fails(self):
         out, err = io.StringIO(), io.StringIO()
