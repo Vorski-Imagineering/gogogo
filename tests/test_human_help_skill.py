@@ -87,6 +87,18 @@ class AnswerButBlocked(unittest.TestCase):
             self.assertIn(name, step)
 
 
+class QueuedBlocker(unittest.TestCase):
+    """gogogo#359: human-help reads a blocker's place and does not requeue a card the queue would keep out."""
+
+    def test_step_1_2_and_requeue_read_the_place(self):
+        step = " ".join(SKILL_MD.split("1. **An answer already given")[1].split("2. **Otherwise")[0].split())
+        for name in ("tracker.queue", "show"):
+            self.assertIn(name, step)
+        requeue = " ".join(SKILL_MD.split("- **Requeue.**")[1].split("- **Close as not planned.**")[0].split())
+        self.assertIn("4a", requeue)
+        self.assertIn("tracker.queue", REASONS_MD.split("A `blocked` skip", 1)[1].split("\n## ", 1)[0])
+
+
 class Outcomes(unittest.TestCase):
     def test_back_to_new_is_an_outcome(self):
         outcomes = SKILL_MD.split("## Outcomes")[1].split("\n## ")[0]

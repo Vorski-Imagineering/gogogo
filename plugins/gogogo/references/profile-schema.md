@@ -92,7 +92,7 @@ no skill requires it; a skill that finds it uses it.
 | `tracker.tool` | str | `dev`, `auto-dev`, `auto-test`, `guided-review`, `roadmap`, `human-help` | 'shared' for the plugin's tracker.py, or a command for the repo's own tool meeting references/tracker-contract.md. |
 | `tracker.project_owner` | str | optional | Owner of the GitHub project board. |
 | `tracker.project_number` | int | optional | Number of the GitHub project board. |
-| `tracker.queue` | str | `auto-dev`, `human-help` | Board column the loop works. |
+| `tracker.queue` | str | `auto-dev`, `human-help` | Board column the loop works. A set a run can build: a card with an open blocker is in it only when that blocker is in it too, or has merged. |
 | `tracker.columns.in_progress` | str | `dev`, `auto-dev` | Column of an issue being worked now. |
 | `tracker.columns.needs_human` | str | optional | Column of an issue stopped for a person: an unreviewed fix, a decision or Hard Stop found mid-change, or verification that gave up. Optional; absent means the `in_progress` column. |
 | `environments` | list | all | Where code runs: name, roles, and url/other_urls/serves/reached_by/data/writes. |

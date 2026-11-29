@@ -276,6 +276,17 @@ order, checking each step before starting the next:
       move it. Say which column it is in and that it was left there, because
       someone may be working on it or it has shipped. A setting the profile
       lacks names no column.
+   4a. **Where it goes.** From the `blocked by: <ref> (<state>, <place>)` lines
+      of 9.1's read: a line whose ref the spec's `**Blocked by:**` line marks
+      `(shipped)` is ignored; every other line with state `open` and a
+      `<place>` other than `tracker.queue` keeps the card out of the queue (a
+      `<place>` that cannot be read counts as outside); lines with state
+      `merged` or `dropped`, or `open` in `tracker.queue`, do not. When none
+      keeps it out, items 5 and 6 move the card to `tracker.queue`. When one
+      does, they move it to the board's column whose name contains
+      `backlog` (ignoring case and emoji, from `<tracker.tool> fields`), the
+      label stays, and with no such column the card is left where it is. A
+      card already in the queue (item 3) is not moved out.
    5. When the issue has no card: for `tracker.tool` `shared`, run
       `move <N> --to "<tracker.queue>" --add-missing`. For any other tool, say
       the issue has no card on the board and leave it.
@@ -287,6 +298,9 @@ order, checking each step before starting the next:
       and name its column (*already in `<tracker.queue>`* when it is there),
       and leave it. On any other exit, say the move failed, give its message,
       and leave the card. The label stays: it describes the spec, not the card.
+      For a card kept out of the queue, the report is
+      `#<N>: kept out of <tracker.queue> by <ref> (<place>); moved to <backlog column>. Run /gogogo:spec <N> again once it is queued or merged.`,
+      or `…; left in <column>` when it was left.
 
    Nothing in this step asks the user anything.
 

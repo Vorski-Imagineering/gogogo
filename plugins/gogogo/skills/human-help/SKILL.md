@@ -62,11 +62,13 @@ For each card, in this order:
    answer is a writer's comment after the stop with no gogogo marker (the
    list's `answers`). In this order:
    1. Record it (see *Record an answer*).
-   2. The card has an open blocker in the list's `blocked_by`, after applying
+   2. The card has an open blocker outside `tracker.queue`, by the `blocked by:`
+      lines of the `show` read before the card (a blocker in `tracker.queue` or
+      merged does not count; one whose place is unreadable does), after applying
       `/gogogo:auto-dev`'s `references/blocked.md` rule 9 to a ref marked
       `(merged: …)` (the card's body read with `gh issue view`, the base the
       profile's `integration.base`, else the repo's default branch): **Leave**, the
-      comment naming each blocker.
+      comment naming each such blocker.
    3. The answer says the remaining steps are a person's, or that the card
       stays: **Leave**, the comment quoting the answer's line that says so.
    4. Otherwise requeue.
@@ -109,7 +111,10 @@ with its own line `<!-- gogogo:human-help v=1 outcome=<requeue|close|backlog|new
 so the next run never reads it as an answer. Confirm every move by its exit
 status.
 
-- **Requeue.** Run the lint on the body:
+- **Requeue.** First the same read: when a blocker keeps the card out as
+  `/gogogo:spec`'s Posting step 9 item 4a says, do not requeue: the outcome is
+  **Leave**, the comment naming each blocker and saying the card can be requeued
+  once it is queued or merged. Otherwise run the lint on the body:
   ```bash
   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/spec_lint.py" <body file>
   ```

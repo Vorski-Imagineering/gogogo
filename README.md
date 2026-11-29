@@ -88,7 +88,7 @@ repo first ([Adopting it in a repo](#adopting-it-in-a-repo), step 1).
    that issue merges, or until it ships when the spec marks it `(shipped)`, or
    until the merge the spec names has happened, when it marks the ref `(merged: …)`;
    one still blocked when the run closes goes to `Human!Help!` with a note
-   naming the blocker. Preview the run first with
+   naming the blocker. A card is queued only when each open blocker is queued too or has merged. Preview the run first with
    `/gogogo:auto-dev --triage-only`, which changes nothing.
 
 ### auto-dev under `/goal`

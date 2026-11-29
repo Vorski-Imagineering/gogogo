@@ -169,7 +169,7 @@ What each fix involves:
   | `Future` | Kept for later; not in the working backlog. |
   | `⚡️ New` | Just arrived; a human triages it into Backlog or Future. |
   | `Backlog` | Filed; not yet specced or not yet chosen. |
-  | `Dev Ready` | Specced and chosen: the queue (`tracker.queue`). |
+  | `Dev Ready` | Specced and chosen: the queue (`tracker.queue`). A set a run can build: a card with an open blocker is in it only when that blocker is in it too, or has merged. |
   | `In progress` | Being worked (`columns.in_progress`). |
   | `Human!Help!` | Stopped and waiting for a person: an unreviewed fix, a decision, or verification that gave up (`columns.needs_human`). A person moves it on; no skill does. |
   | one per stage | The profile's `stages`, in order, named in the repo's words. |
