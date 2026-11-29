@@ -242,7 +242,8 @@ order, checking each step before starting the next:
    Then take the start snapshot again (*Before you write* § 0): the body and
    labels are now this run's own, so a later pass through Posting in this
    run does not read them as someone else's change.
-9. **Move the card to the queue.** Only when step 8 applied the label, the
+9. **Move the card to the queue.** Only when step 8 applied the label (or rule 3 of
+   *Several issues in one run* skipped the issue as ready already), the
    profile has both `tracker.tool` and `tracker.queue`, and `tracker.queue` is
    one of the board's columns (`<tracker.tool> fields --check` lists them);
    otherwise skip this step without a word. In a run of several issues
