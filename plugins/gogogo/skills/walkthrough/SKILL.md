@@ -41,8 +41,9 @@ Any `warning:` line the check printed goes, verbatim, at the top of your report 
    `.gitignore` yourself. The walk id is
    `$(date -u +%Y%m%d-%H%M)-$(openssl rand -hex 2)`. A folder the person names
    holds walks the same way, `<that folder>/<walk id>/`. Before creating a walk
-   there, scan the named folder for a `<walk id>/log.md` with no `Closed:` line and
-   offer each as *Resume* does. That folder is committed only
+   there, scan the named folder for a `log.md` of its own or a `<walk id>/log.md`
+   with no `Closed:` line and offer them as *Resume* does (newest first, up to
+   three, and **start a new walk**). That folder is committed only
    when they say so, and then only that walk's files:
    `git -C <that folder> add -- <walk id>`, then
    `git -C <that folder> commit -m "<message>" -- <walk id>`.
@@ -108,7 +109,8 @@ continue it (`AskUserQuestion`: one **continue <walk id>** per unclosed log,
 newest first, up to three, and **start a new walk**). The person may type a
 folder instead; its unclosed `<walk id>/log.md` logs are offered the same way. To
 continue, the next item number follows its last item, and *Start* steps 2 to 4
-are skipped; step 5's rule is said again.
+are skipped (from step 3's scan, the log's first line names the screens and
+step 2's answer for them is dropped); step 5's rule is said again.
 
 ## Close the round
 
