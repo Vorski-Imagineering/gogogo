@@ -107,6 +107,8 @@ An auto-dev triage skip: the issue was not workable at triage (a missing
 decision, a lint failure, or a Hard Stop with no approval row). Always a
 question. For a Hard Stop, it lists the change's edge cases as `hard-stop` says.
 
+A `blocked` skip (auto-dev's `references/blocked.md` rule 8): read each blocker its Needs-you names with `<tracker.tool> show <n>`. Offer the requeue only when every one is merged, or for an `until shipped` blocker, in production. Otherwise the question names what is still open, and its first choice is to leave the card.
+
 ## `none`
 
 The card has no stop marker, so nothing says why it stopped. Always a question,

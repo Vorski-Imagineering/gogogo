@@ -210,7 +210,7 @@ apply row is missing, which is built and then stopped (§4), not skipped:
    then put the card back in `<tracker.queue>` with the ready label).
    Directly under it, on its own line:
 
-   `<!-- gogogo:skip v=1 reason=<lint|nospec|decision|hard-stop> session=<id|unknown> -->`
+   `<!-- gogogo:skip v=1 reason=<lint|nospec|decision|hard-stop|blocked> session=<id|unknown> -->`
 
    | reason | when |
    |---|---|
@@ -218,9 +218,9 @@ apply row is missing, which is built and then stopped (§4), not skipped:
    | `nospec` | a feature with no analysis pass (`/gogogo:dev` §2) |
    | `decision` | an open decision of a kind the level asks about, not answered in the body, or two spec items that certainly cannot both hold (a pair whose item is a Hard Stop no row approves stays `hard-stop`) |
    | `hard-stop` | a Hard Stop no Approvals row names |
+   | `blocked` | at the run's close, a row still passed over as blocked by another issue (`references/blocked.md` rule 8) |
 
-   No review record and no stop marker on this comment: a skip is not a stop.
-   The comment names no hostname.
+   No review record and no stop marker on this comment: a skip is not a stop. The comment names no hostname.
 2. Then remove `tracker.ready_marker` when the issue has it
    (`gh issue edit <n> --repo <tracker.issues_repo> --remove-label "<tracker.ready_marker>"`).
 3. Then `<tracker.tool> move <n> --to needs_human` (the role key, so the card
@@ -299,7 +299,7 @@ by the run* for §8 and §9.
   and go on to the next issue. One stubborn issue does not end the run. **An issue abandoned or
   skipped in this run is not taken again in the same run**, even when §1 lists
   it again.
-  A row passed over as blocked (`references/blocked.md`) is not skipped in this sense.
+  A row passed over as blocked (`references/blocked.md`) is not skipped in this sense, until rule 8 hands it back at the close.
 - **A weakened test** that `/gogogo:dev` §6 cannot restore within its bound
   stops **that issue**, as for verification that gave up: commit the attempts
   to its branch, marked stopped in the commit message, push it, leave it
@@ -386,7 +386,7 @@ no credentials, so call it the same way in every repo. The events:
 
 - `run_started`, once preflight has passed and §1 has read the queue: `{"event": "run_started", "host": "<hostname>", "count": <k>, "queue": "<tracker.queue>"}`;
 - `issue_skipped`, the first time an issue is skipped in this run, not on later passes: `{"event": "issue_skipped", "issue": <n>, "title": "<title>", "reason": "<reason>", "column": "<tracker.columns.needs_human>"}`, with `column` only when *Hand back a skip* moved the card (leave it out for the label failure or a failed move).
-  A row passed over as blocked by another issue sends no `issue_skipped`;
+  A row passed over as blocked by another issue sends no `issue_skipped`, until rule 8 hands it back at the close;
 - `issue_started`: `{"event": "issue_started", "issue": <n>, "title": "<title>"}`;
 - `issue_merged`, after the issue's merge is verified: `{"event": "issue_merged", "issue": <n>, "title": "<title>", "sha": "<short sha>", "column": "<the column the card moved to>"}`;
 - `needs_you`, for an issue taken and then stopped, never for a triage skip (its skip event says it): `{"event": "needs_you", "issue": <n>, "title": "<title>", "reason": "<the Needs-you line>", "column": "<tracker.columns.needs_human>"}`;

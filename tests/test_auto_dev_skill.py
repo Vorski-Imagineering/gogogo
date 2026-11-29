@@ -408,6 +408,18 @@ class ShipWait(unittest.TestCase):
             self.assertIn(words, text)
 
 
+class BlockedHandedBack(unittest.TestCase):
+    """gogogo#345: a row still blocked at the close is handed back, once."""
+
+    def test_a_row_still_blocked_is_handed_back_at_the_close(self):
+        text = (SKILL.parent / "references" / "blocked.md").read_text(encoding="utf-8")
+        numbers = [int(n) for n in re.findall(r"^(\d+)\. \*\*", text, re.M)]
+        self.assertEqual(numbers, list(range(1, 9)))
+        rule = " ".join(text.split("8. **")[1].split())
+        for words in ("Hand back a skip", "`blocked`", "run closed", "triage-only"):
+            self.assertIn(words, rule)
+
+
 class BoardOrder(unittest.TestCase):
     """gogogo#272: with no order given, the queue is taken top of the column first."""
 

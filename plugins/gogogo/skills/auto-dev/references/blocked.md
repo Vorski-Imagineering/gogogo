@@ -26,10 +26,10 @@ them in the same board read §1 already makes.
    ref is `#B`, or `owner/repo#B` for another repo, and `<where>` is its
    column on this board, or `<column> on <board>`, `not on <board>` or
    `<board> not readable` for a blocker with `related`, or `not on this board`.
-   Post no comment, move no card, write no marker and send no
-   `issue_skipped`: the link on the card already says why, and writing it on
-   every run would be noise. Show it in triage-only, and in §9's report under
-   *blocked*. Keep the ready label.
+   During the run, post no comment, move no card, write no marker and send
+   no `issue_skipped`: the link on the card already says why. Show it in
+   triage-only, and in §9's report under *blocked*. Keep the ready label
+   until rule 8 hands the row back at the close.
 3. **A `dropped` blocker and no `open` one: a skip** with reason `decision`,
    handed back by §2's *Hand back a skip*. Its Needs-you line names the
    blocker and how it closed (not planned, or a duplicate): whether the
@@ -45,8 +45,8 @@ them in the same board read §1 already makes.
    `skip (blocked by <ref> (until shipped, <where>))`, with `<where>` as in
    rule 2. When the ref has no entry, it is listed
    `skip (blocked by <ref> (until shipped, no blocked-by link))`. No comment,
-   no move, no marker and no `issue_skipped`; the ready label is kept, and
-   rule 7 applies. In a run this rule, not `/gogogo:dev`'s blocked-issue
+   no move, no marker and no `issue_skipped` during the run; the ready label is
+   kept until rule 8, and rule 7 applies. In a run this rule, not `/gogogo:dev`'s blocked-issue
    question, decides the row.
 6. **Order**, when the user gave none: the list's own order, the top of the
    column first, as the board shows it. A row rule 2 passes over is checked
@@ -61,3 +61,13 @@ them in the same board read §1 already makes.
    run expects to merge later: a row whose blocker is `open` at this read is
    passed over now, even when that blocker is taken first. Triage-only merges
    nothing, so there every such row is a skip.
+8. **Hand back what is still blocked at the close.** Outside triage-only,
+   before §9 sends *run closed*, each row the run's last list read still
+   passes over under rule 2 or rule 5 is handed back by §2's *Hand back a
+   skip*, with reason `blocked`. Its Needs-you line names each blocker as the
+   skip line does, and says to put the card back in `<tracker.queue>` with the
+   ready label once that blocker is merged (for `until shipped`, once it is in
+   production). It sends `issue_skipped` and counts among the run's skips. A
+   card handed back leaves the queue, so this happens once per card, not run
+   after run. In triage-only nothing is handed back, and §9's report heads the
+   *blocked* list `blocked (a run would hand these back at its close)`.
