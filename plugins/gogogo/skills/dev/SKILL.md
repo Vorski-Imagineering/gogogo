@@ -103,8 +103,8 @@ whose state is `open`, or one ending `, not shipped` for a ref the spec's
 `**Blocked by:**` line marks `(shipped)`, tell the person which issue blocks it
 and ask: **build anyway** or **leave it**. With no person to ask, leave it and
 say why. In an `/gogogo:auto-dev` run, its blocked-row rule decides whether a
-`(shipped)` row is taken, and a row it took on a `(merged: …)` mark (rule 9's
-take line) is not asked about, with no second read of that merge; the check
+`(shipped)` row is taken, and a row marked `(merged: …)` is not asked about,
+since it takes one only when rule 9 found the merge, with no second read; the check
 right before merging (`references/hand-back.md`, *blocked by another issue*)
 still applies.
 
