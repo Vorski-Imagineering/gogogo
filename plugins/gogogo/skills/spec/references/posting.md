@@ -36,19 +36,19 @@ order, checking each step before starting the next:
    `gh issue view <N> --repo <tracker.issues_repo> --json body,labels,comments > <scratch>/issue-<N>-now.json`,
    then write its body, from that same read, to `<scratch>/issue-<N>-original.md`
    (`python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])' < <scratch>/issue-<N>-now.json > <scratch>/issue-<N>-original.md`).
-   Confirm the file is non-empty (unless the issue body is empty). Then
-   compare `body` and the set of label names with `issue-<N>-start.json`
-   (*Before you write* § 0). `updatedAt` is not compared.
+   Confirm the file is non-empty (unless the issue body is empty).
    First list the comments added since the issue started: those in
    `issue-<N>-now.json` whose `url` is not in `issue-<N>-start.json`'s
    `comments` (a start snapshot with no `comments` counts every comment as
    new). Any found, before the body is compared: post nothing and add no
    label. Show each one (author, time, link, its first lines) and ask:
-   **post anyway** or **stop**. *Post anyway*: go on, and the reply names each
-   comment. *Stop*, a decline, or no person to ask: stop this issue, say it
+   **post anyway** or **stop**. *Post anyway*: go on to the body comparison
+   below, and the reply names each comment. *Stop*, a decline, or no person to ask: stop this issue, say it
    was commented on meanwhile, and name the draft's scratchpad path; in a run
    of several, its final-report line is
    *skipped: commented on meanwhile*.
+   Then compare `body` and the set of label names with `issue-<N>-start.json`
+   (*Before you write* § 0). `updatedAt` is not compared.
    - The same: go on to step 2.
    - Different: post nothing and add no label. Show the person what changed
      (a diff of the two bodies, and the labels added or removed), then ask:
