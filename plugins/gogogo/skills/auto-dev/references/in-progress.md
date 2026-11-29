@@ -13,7 +13,9 @@ Part of `/gogogo:auto-dev`. Read it in full. Section names and § numbers here a
    and the run closes as before. No cards: no block.
 3. **The merged claims.** `git fetch origin`, then
    `gh pr list --repo <tracker.code_repo> --state merged --base <integration.base> --limit 200 --json number,title,body,headRefName,mergedAt`,
-   and the open ones with `--state open`. A pull request claims issue `<n>` by
+   and the open ones with the same command and `--state open`, without
+   `--base`. A read that returns 200 rows may be cut off: a card with no claim
+   in it then ends `— no proposal`, whatever its labels say. A pull request claims issue `<n>` by
    `/gogogo:spec`'s *Is someone building it already?* step 2: its branch name
    carries `<n>` by that rule, its title has `#<n>` as a whole token, or a body
    line starts with `refs`, `close`, `closes`, `closed`, `fix`, `fixes`,
@@ -27,7 +29,8 @@ Part of `/gogogo:auto-dev`. Read it in full. Section names and § numbers here a
      #<n> <title> — open PR #<p>, being built — no proposal
      #<n> <title> — nothing merged, no open pull request — propose: move to <column>
    ```
-   One line per card in the list's order. A card with several merged claims
+   One line per card in the list's order, leaving out a card §9's report already
+   names as taken this run or left half-done. A card with several merged claims
    shows the newest, followed by `+<j> more`. A card with a merged and an open
    claim shows the open one. `<column>` is `tracker.queue` when the card's
    `labels` carry `tracker.ready_marker` (compared ignoring case), else the
