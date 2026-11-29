@@ -87,7 +87,7 @@ class Outcomes(unittest.TestCase):
         marker = re.search(r"outcome=<([^>]*)>", outcomes)
         self.assertIn("new", marker.group(1).split("|"))
         item = " ".join(outcomes.split("- **Back to New**")[1].split("- **Re-spec.**")[0].split())
-        for name in ("--from needs_human", "New", "spec_lint.py", "label: withhold"):
+        for name in ("--from needs_human", "New", "spec_lint.py", "label: withhold", "**Verdict: proposal", "`error:`"):
             self.assertIn(name, item)
 
 
