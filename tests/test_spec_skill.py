@@ -166,6 +166,16 @@ class ChangedMeanwhile(unittest.TestCase):
         for text in ("issue-<N>-start.json", "issue-<N>-now.json", "keep", "replace"):
             self.assertIn(text, one)
 
+    def test_new_comments_stop_posting(self):
+        before = "\n".join(section(skill_text(), "## Before you write"))
+        self.assertIn("body,labels,comments", before)
+        posting = posting_lines()
+        steps = {int(m.group(1)): i for i, line in enumerate(posting) if (m := re.match(r"(\d+)\. ", line))}
+        one = " ".join(" ".join(posting[steps[1]:steps[2]]).split())
+        for text in ("post anyway", "comments added since"):
+            self.assertIn(text, one)
+        self.assertIn("commented on meanwhile", " ".join(several_lines()))
+
     def test_the_final_report_names_a_changed_issue(self):
         rules = "\n".join(several_lines())
         self.assertIn("changed by someone else meanwhile", rules)

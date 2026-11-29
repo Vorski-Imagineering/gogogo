@@ -345,7 +345,7 @@ has no card and no pull request.
    **Then take the start snapshot**, in every run, one issue or several, when
    the issue actually starts (after this step's own edit, which is this run's
    change):
-   `gh issue view <N> --repo <tracker.issues_repo> --json body,labels > <scratch>/issue-<N>-start.json`.
+   `gh issue view <N> --repo <tracker.issues_repo> --json body,labels,comments > <scratch>/issue-<N>-start.json`.
    Posting step 1 compares the issue with it. In a run of several, rule 3's
    read before starting stays as it is; it only decides skipping.
 1. **Read the code before believing the ticket.** It describes a symptom.
