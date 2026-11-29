@@ -359,7 +359,8 @@ Scripts the skills call, all in `plugins/gogogo/scripts/`:
 - `setup_check.py`: the read-only check behind `/gogogo:setup`.
 - `roadmap_status.py`: compares a roadmap document's marks with the tracker, and rewrites the ones that disagree with `--write`.
 - `roadmap_milestones.py`: plans, as JSON, the milestone changes that keep a roadmap's linked sections and GitHub's milestones in step, and applies only the ids it is given. It never deletes a milestone.
-- `session_status.py`: the plugin's session-start hook; prints that one-line status, or nothing outside a repo with a profile.
+- `session_status.py`: the plugin's session-start hook; prints that one-line status, and a note when the installed plugin is behind, or nothing outside a repo with a profile.
+- `plugin_freshness.py`: says when the installed gogogo is behind its repository's default branch, and the commands that update it; the session-start line and auto-dev's preflight show it. Read-only, and silent on any error.
 - `record_outcome.py`: renders and records an auto-test outcome: comment first, then labels, close and card, then reads the issue back; with `--walk`, a guided-review outcome, which is a comment only off the confirming environment.
 
 Agents the skills start, in `plugins/gogogo/agents/`: `build-high`, `build-xhigh` and `build-max` each run one issue's build at that effort, when the issue's Approvals authorise it.
