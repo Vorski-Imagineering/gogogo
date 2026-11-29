@@ -113,6 +113,12 @@ in its place in the report, and the others still run.
    `Worktrees, sweep:`, `remove branch <name>: …` lines (a local branch whose
    merged pull request's head is its tip) included. Its exit 1 means it kept
    a worktree, not that it failed; only exit 2 is an `unreadable` line.
+5. **The run in progress.**
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/run_log.py" now --json
+   ```
+   Exit 0 and no `run_end` in the newest run: its lines are the RUN block.
+   Exit 3 (no run log here), or a run that has ended: no block.
 
 ## Shape
 
@@ -157,7 +163,11 @@ These rules apply, in order.
   `…/projects/<n>/workflows`. When that read fails, the line names
   `the board's ⋯ → Workflows` instead.
   No line when there are none.
-- **REVERTED** follows the BOARD block, one line per line `reverts` printed,
+- **RUN** sits between the BOARD and REVERTED blocks: the run id, its kind and
+  how long it has run, the issue of its latest `begin`, each step still open
+  (phase, round, job, since when) and the time since its last line, from
+  `now`'s output as it printed it. It reads only.
+- **REVERTED** follows the RUN block (or the BOARD block when there is no RUN), one line per line `reverts` printed,
   as it printed it, against the base as last fetched. It is left out when
   `reverts` found none, and when the board was not read.
 - **Related repos.** Only when the profile sets `related_repos` and Gather
@@ -222,6 +232,10 @@ BOARD  <n> cards
   <in-progress column>:  <card> · …
   <stage column> (<environment>), oldest <age>:  <card> · …
   <N> pull-request card(s) on the board: set Auto-add to project's filter to is:issue is:open at <workflows URL>; /gogogo:setup archives them.
+
+RUN
+  <run id> (<kind>) · running <h>h<m>m · <merged> merged, <stopped> stopped, <skipped> skipped
+  now: #<n> <phase> (round <k>, <job>) since <HH:MMZ> · last line <m> min ago
 
 REVERTED
   #<n>: shipped by <sha7>, reverted by <sha7> (<subject>)
