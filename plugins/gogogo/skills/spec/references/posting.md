@@ -285,9 +285,9 @@ order, checking each step before starting the next:
       keeps it out, items 5 and 6 move the card to `tracker.queue`. When one
       does, they move it to the board's single column whose name contains
       `backlog` (ignoring case and emoji, from `<tracker.tool> fields`), the
-      label stays, and with none or several such columns the card is left where it is. A card already in
-      that column is left there, and the report says so. A card already in the
-      queue (item 3) is not moved out.
+      label stays, and with none or several such columns, or when the card is
+      already in that column, the card is left where it is. A card already in
+      the queue (item 3) is not moved out.
    5. When the issue has no card: for `tracker.tool` `shared`, run
       `move <N> --to "<tracker.queue>" --add-missing`. For any other tool, say
       the issue has no card on the board and leave it.
@@ -300,8 +300,8 @@ order, checking each step before starting the next:
       and leave it. On any other exit, say the move failed, give its message,
       and leave the card. The label stays: it describes the spec, not the card.
       For a card kept out of the queue, the report is
-      `#<N>: kept out of <tracker.queue> by <ref> (<place>) (each blocker, joined by `and`); moved to <backlog column>. Run /gogogo:spec <N> again once it is queued or merged.`,
-      or `…; left in <column>` when it was left.
+      `#<N>: kept out of <tracker.queue> by <ref> (<place>); moved to <backlog column>. Run /gogogo:spec <N> again once it is queued or merged.`,
+      or `…; left in <column>` when it was left. With several blockers, each `<ref> (<place>)` is joined by `and`.
 
    Nothing in this step asks the user anything.
 
