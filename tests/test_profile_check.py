@@ -1214,6 +1214,14 @@ class SkillsReportWarnings(unittest.TestCase):
                 self.assertIn("warning:", path.read_text(encoding="utf-8"))
 
 
+class QueueMeaning(unittest.TestCase):
+    """gogogo#359: the queue column is a set a run can build."""
+
+    def test_the_queue_is_a_buildable_set(self):
+        for path in (PLUGIN / "skills" / "setup" / "SKILL.md", PLUGIN / "references" / "profile-schema.md"):
+            self.assertIn("a set a run can build", " ".join(path.read_text(encoding="utf-8").split()).lower(), path.name)
+
+
 class SkillNames(unittest.TestCase):
     def test_every_skill_name_is_a_skill_folder(self):
         """Guards a name --for checks that is no skill's own folder (gogogo#350)."""

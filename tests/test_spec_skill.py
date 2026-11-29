@@ -518,6 +518,20 @@ class MergedMark(unittest.TestCase):
         self.assertIn("without its mark", step)
 
 
+class QueueIsABuildableSet(unittest.TestCase):
+    """gogogo#359: a card with an open blocker outside the queue is kept out of it."""
+
+    def test_step_9_reads_blockers(self):
+        step = POSTING.read_text(encoding="utf-8").split("\n9. **", 1)[1].split("\nWhich report to keep", 1)[0]
+        item = " ".join(step.split("4a.", 1)[1].split("\n   5. ", 1)[0].split())
+        for words in ("blocked by:", "(shipped)", "backlog"):
+            self.assertIn(words, item)
+        self.assertIn("kept out of", step)
+        self.assertIn("ready already", step[:400])
+        rule7 = " ".join((POSTING.parent / "several-issues.md").read_text(encoding="utf-8").split())
+        self.assertIn("kept out of the queue", rule7)
+
+
 class ItemConflicts(unittest.TestCase):
     REF = SKILL.parent / "references" / "item-conflicts.md"
 

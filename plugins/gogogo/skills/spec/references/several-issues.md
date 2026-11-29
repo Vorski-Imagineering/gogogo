@@ -72,7 +72,8 @@ Part of `/gogogo:spec`. Read it in full. Section names and § numbers here are `
    public-tracker re-read removed what the lint needs* (Posting step 2); or *not reached*
    (with why the run stopped). Each
    *specced and labelled* line ends with its card's result from Posting step
-   9: moved, already there, left in `<column>`, moved meanwhile to
+   9: moved, already there, kept out of the queue by `<ref>` (naming the
+   Backlog move, or the column the card was left in), left in `<column>`, moved meanwhile to
    `<column>`, closed, no card, could not be read, the move failed, or step 9
    skipped (and which of its conditions was not met). Every line, whatever its
    outcome, also names any dependent Posting step 4 edited or commented on.
