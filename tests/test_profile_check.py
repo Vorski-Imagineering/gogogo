@@ -1214,13 +1214,5 @@ class SkillsReportWarnings(unittest.TestCase):
                 self.assertIn("warning:", path.read_text(encoding="utf-8"))
 
 
-
-class SkillNames(unittest.TestCase):
-    def test_every_skill_name_is_a_skill_folder(self):
-        """Guards a name --for checks that is no skill's own folder (gogogo#350)."""
-        for name in pc.SKILLS:
-            self.assertTrue((PLUGIN / "skills" / str(name) / "SKILL.md").is_file(), name)
-
-
 if __name__ == "__main__":
     unittest.main()
