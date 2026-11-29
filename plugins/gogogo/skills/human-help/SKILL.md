@@ -111,7 +111,8 @@ with its own line `<!-- gogogo:human-help v=1 outcome=<requeue|close|backlog|new
 so the next run never reads it as an answer. Confirm every move by its exit
 status.
 
-- **Requeue.** First the same read: when a blocker keeps the card out as
+- **Requeue.** First the read of step 1.2, with its reading of a `(merged: …)`
+  mark: when a blocker keeps the card out as
   `/gogogo:spec`'s Posting step 9 item 4a says, do not requeue: the outcome is
   **Leave**, the comment naming each blocker and saying the card can be requeued
   once it is queued or merged. Otherwise run the lint on the body:
