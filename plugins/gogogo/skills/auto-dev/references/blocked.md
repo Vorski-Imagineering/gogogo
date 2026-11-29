@@ -69,8 +69,7 @@ them in the same board read §1 already makes.
    ready label once that blocker is merged (for `until shipped`, once it is in
    production). It sends `issue_skipped` and counts among the run's skips. A
    card handed back leaves the queue, so this happens once per card, not run
-   after run. A row whose every open blocker reads `not readable` is not handed
-   back: that blocker's state is not known, so it stays in the queue. In
+   after run. In
    triage-only nothing is handed back, and the report (the triage-only report,
    or §9's) heads the *blocked* list `blocked (a run would hand these back at
    its close)`.

@@ -416,7 +416,7 @@ class BlockedHandedBack(unittest.TestCase):
         numbers = [int(n) for n in re.findall(r"^(\d+)\. \*\*", text, re.M)]
         self.assertEqual(numbers, list(range(1, 9)))
         rule = " ".join(text.split("8. **")[1].split())
-        for words in ("Hand back a skip", "`blocked`", "run closed", "triage-only", "`not readable`"):
+        for words in ("Hand back a skip", "`blocked`", "run closed", "triage-only"):
             self.assertIn(words, rule)
 
 
