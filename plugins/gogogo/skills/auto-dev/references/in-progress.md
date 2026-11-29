@@ -30,7 +30,8 @@ Part of `/gogogo:auto-dev`. Read it in full. Section names and § numbers here a
      #<n> <title> — nothing merged, no open pull request — propose: move to <column>
    ```
    One line per card in the list's order, leaving out a card §9's report already
-   names as taken this run or left half-done. A card with several merged claims
+   names as taken this run or left half-done; `<k>` counts the lines printed,
+   and with none left there is no block. A card with several merged claims
    shows the newest, followed by `+<j> more`. A card with a merged and an open
    claim shows the open one. `<column>` is `tracker.queue` when the card's
    `labels` carry `tracker.ready_marker` (compared ignoring case), else the
