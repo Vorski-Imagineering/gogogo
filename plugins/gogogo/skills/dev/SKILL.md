@@ -35,7 +35,7 @@ Board commands go through the profile's `tracker.tool`, which meets
 `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tracker.py"`. Wherever this skill says
 `<tracker.tool>`, run that. Never `gh project item-edit`
 by hand: it prints nothing on success and nothing on a write that went
-nowhere, and its ids change when the board is edited.
+nowhere, and its ids change when the board is edited. Run alone, not from `/gogogo:auto-dev`, it logs its steps with `scripts/run_log.py`, as `references/run-log.md` in this plugin says.
 
 ## 1. Read the issue
 

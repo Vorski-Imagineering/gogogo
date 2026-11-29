@@ -160,7 +160,7 @@ Then confirm all of these before touching an issue: a gap found mid-run leaves f
 
 A non-zero exit is a **stop**, never an empty column: the tool refuses to print
 a list it could not reconcile. Outside triage-only mode, the first time this
-list is read successfully in a run, send the *run started* message (§8),
+list is read successfully in a run, start the run log (`scripts/run_log.py` and `references/run-log.md` in this plugin) and send the *run started* message (§8),
 counting every row, labelled or not. Work only rows that are issues. Their order, and the
 rows skipped as blocked by another issue, are in `references/blocked.md` (read it in full).
 

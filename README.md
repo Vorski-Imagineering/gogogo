@@ -348,6 +348,7 @@ Scripts the skills call, all in `plugins/gogogo/scripts/`:
 - `merge_ready.py`: reads a PR's state and prints one outcome (`ready`, `behind`, `draft`, `checks-failed` and so on), so dev and auto-dev decide a merge the same way. It only reads.
 - `verify_merged.py`: confirms a PR's merge is really on the base branch.
 - `stage_sync.py`: writes the `Ships-issue` link at merge, moves cards to a stage when a tag ships their commits (run by a repo's CI), and with `reverts` hands back a card whose shipped fix was reverted.
+- `run_log.py`: writes a timed log of an unattended run or a `/gogogo:dev` run to the repo's git folder (local, never committed): `begin` and `end` around each phase, `wrap` to time a test run, `mark` per outcome; `now` says what the newest run is doing and `summary` where its time went.
 - `release.py`: numbers a production release, cuts its annotated `deploy-<build>` tag after the deploy, and prints the notes listing the issues it shipped. `announce` creates the tag's GitHub Release, moves the cards the tag ships and sends the deploy message, once per tag.
 - `waiting.py`: how many cards wait in each stage column and how old the oldest is, for `/gogogo:status` and by hand. Read-only.
 - `stranded_work.py`: finds local and `origin` branches holding work that nothing accounts for (no open issue, or an open issue with no open pull request and no stop marker naming the branch), and says what became of each branch's pull request.

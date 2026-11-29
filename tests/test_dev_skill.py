@@ -46,6 +46,16 @@ def moved(path):
     return "\n".join(lines[i:])
 
 
+class RunLog(unittest.TestCase):
+    """gogogo#360: dev names the run log script and its reference, and the reference exists."""
+
+    def test_dev_names_the_script_and_the_reference(self):
+        text = DEV.read_text(encoding="utf-8")
+        self.assertIn("scripts/run_log.py", text)
+        self.assertIn("references/run-log.md", text)
+        self.assertTrue((DEV.parents[2] / "references" / "run-log.md").is_file())
+
+
 class WholeIssue(unittest.TestCase):
     def setUp(self):
         self.text = SKILL.read_text(encoding="utf-8")

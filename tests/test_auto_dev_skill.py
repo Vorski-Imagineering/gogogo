@@ -458,6 +458,16 @@ class CloseReport(unittest.TestCase):
             self.assertIn(words, close)
 
 
+class RunLog(unittest.TestCase):
+    """gogogo#360: auto-dev names the run log script and its reference once, and the reference exists."""
+
+    def test_names_the_script_and_the_reference_once(self):
+        text = SKILL.read_text(encoding="utf-8")
+        self.assertEqual(text.count("scripts/run_log.py"), 1)
+        self.assertEqual(text.count("references/run-log.md"), 1)
+        self.assertTrue((SKILL.parents[2] / "references" / "run-log.md").is_file())
+
+
 class InProgressBlock(unittest.TestCase):
     """gogogo#349: the close report lists in-progress cards whose code has merged, and only proposes."""
 
