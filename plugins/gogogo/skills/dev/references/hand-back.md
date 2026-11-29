@@ -23,13 +23,13 @@ and no further. Take the first case that fits:
   `gh issue view <B> --repo <its repo> --json state,stateReason` and
   `<tracker.tool> show <B> --repo <its repo>`. B still blocks when:
   - that line's state is `open` (with no line: B is `OPEN` with its card in no
-    column of the profile's `stages`, or not on this board); or
+    column of the profile's `stages`, or not on this board), except in an
+    `/gogogo:auto-dev` run that took this row on B's `(merged: …)` mark
+    (`references/blocked.md` rule 9's take line: no second read of the merge); or
   - the spec marks B `(shipped)` and that line ends `, not shipped`. For such
     a B the merge is the step that cannot begin, so it is checked right
     before merging, and this case applies instead of the merge, with the
     report's first line ending `taken once <B> ships`.
-  A B the spec marks `(merged: …)` does not block when `/gogogo:auto-dev`'s
-  `references/blocked.md` rule 9 finds that merge on the base.
 
   B closed as `NOT_PLANNED` or `DUPLICATE` (state `dropped`): take "stopped
   for a person" with `reason=decision`, naming B and how it closed. Otherwise

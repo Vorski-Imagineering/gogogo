@@ -100,13 +100,13 @@ Stop and say so, rather than guessing, when the issue:
 
 **A blocked issue.** When `<tracker.tool> show <n>` prints a `blocked by:` line
 whose state is `open`, or one ending `, not shipped` for a ref the spec's
-`**Blocked by:**` line marks `(shipped)`, and not one for a ref it marks
-`(merged: …)` whose merge `/gogogo:auto-dev`'s `references/blocked.md` rule 9
-finds on the base, tell the person which issue blocks it
+`**Blocked by:**` line marks `(shipped)`, tell the person which issue blocks it
 and ask: **build anyway** or **leave it**. With no person to ask, leave it and
 say why. In an `/gogogo:auto-dev` run, its blocked-row rule decides whether a
-`(shipped)` row is taken; the check right before merging
-(`references/hand-back.md`, *blocked by another issue*) still applies.
+`(shipped)` row is taken, and a row it took on a `(merged: …)` mark (rule 9's
+take line) is not asked about, with no second read of that merge; the check
+right before merging (`references/hand-back.md`, *blocked by another issue*)
+still applies.
 
 **An issue carrying a spec in its body is the ready case.** Its `## Approvals`
 table records every decision the user made, and it is what licenses
