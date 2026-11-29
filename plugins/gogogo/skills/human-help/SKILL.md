@@ -38,8 +38,8 @@ Exit 0 gives each card, oldest first: its number, title, `reason` (the stop
 reason, or `skip`, or `none`), its `needs_you` line, the `branch` it names,
 its `answers` (comments by someone with write access after the stop, leaving
 out any with a line starting `<!-- gogogo:`), its `requeued` count for that
-same reason, the `kind` of its newest `<!-- gogogo:review … -->` record (or
-null), and its open blockers, `blocked_by`. Exit 2 means the board or an issue could
+same reason, the `kind` and `end` of its newest `<!-- gogogo:review … -->` record (each
+or null), and its open blockers, `blocked_by`. Exit 2 means the board or an issue could
 not be read: **stop and report it.** A failed read is never an empty column.
 
 Say the list in one line per card before working any of them: number, reason,

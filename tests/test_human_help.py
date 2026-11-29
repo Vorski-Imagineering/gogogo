@@ -52,6 +52,28 @@ class Card(unittest.TestCase):
         ends = comment("How the review ended: clean. <!-- gogogo:review v=3 pr=1 kind=prose rounds=1 -->")
         self.assertEqual(hh.card(1, "t", "u", [ends], [])["kind"], "prose")
 
+    def test_the_newest_review_records_end_is_listed(self):
+        older = comment("<!-- gogogo:review v=3 pr=1 kind=code rounds=2 end=clean -->")
+        newer = comment(STOP_REVIEW + "\n<!-- gogogo:review v=3 pr=1 kind=code rounds=3 end=third-attempt -->")
+        card = hh.card(1, "t", "u", [older, newer], [])
+        self.assertEqual((card["end"], card["kind"]), ("third-attempt", "code"))
+        self.assertIsNone(hh.card(1, "t", "u", [comment(STOP_REVIEW)], [])["end"])
+
+    def test_end_comes_from_the_same_record_as_kind(self):
+        older = comment("<!-- gogogo:review v=3 pr=1 kind=code rounds=2 end=unfixable -->")
+        newer = comment(STOP_REVIEW + "\n<!-- gogogo:review v=3 pr=1 kind=prose rounds=3 -->")
+        card = hh.card(1, "t", "u", [older, newer], [])
+        self.assertEqual((card["kind"], card["end"]), ("prose", None))
+
+    def test_a_pasted_record_does_not_give_the_end(self):
+        real = comment(STOP_REVIEW + "\n<!-- gogogo:review v=3 pr=1 kind=code rounds=1 end=clean -->")
+        pasted = comment("<!-- gogogo:review v=3 pr=1 kind=code rounds=3 end=third-attempt -->", writer=False)
+        self.assertEqual(hh.card(1, "t", "u", [real, pasted], [])["end"], "clean")
+
+    def test_an_end_at_the_end_of_a_sentence_is_read(self):
+        ends = comment("How the review ended: third attempt. <!-- gogogo:review v=3 pr=1 kind=code rounds=3 end=third-attempt -->")
+        self.assertEqual(hh.card(1, "t", "u", [ends], [])["end"], "third-attempt")
+
     def test_a_writer_comment_after_the_stop_is_an_answer(self):
         # gogogo#159 Design 7: write access decides, whatever the comment's association.
         answer = dict(comment("merge it", True, "v2", "https://example/a"), association="NONE")

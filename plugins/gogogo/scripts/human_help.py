@@ -10,7 +10,8 @@ for a `gogogo:skip` marker, or `none`), the `**Needs you:**` line of that
 comment, the branch it names, the comments after it by someone with write
 access that hold no line starting `<!-- gogogo:` (a skill's own record is never
 an answer), how many `gogogo:requeue` markers with the same reason the issue
-has, and its open blockers (`blocked_by`, GitHub's "blocked by" links to issues
+has, the `kind` and `end` of its newest writer `gogogo:review` record (from that
+one record; each null when it has none), and its open blockers (`blocked_by`, GitHub's "blocked by" links to issues
 still open). Write access is GitHub's permission call for each comment's author, read
 once per author: `admin`, `maintain` or `write` is a writer, a 404 is not, and
 any other failure is exit 2 (an org member with no access to the repo is not a
@@ -38,7 +39,9 @@ REQUEUE = re.compile(r"<!-- gogogo:requeue v=1 reason=([a-z-]+) -->")
 MARKED = re.compile(r"^\s*<!-- gogogo:", re.M)
 NEEDS_YOU = re.compile(r"^\*\*Needs you:\*\*\s*(.*)$", re.M)
 BRANCH = re.compile(r"/tree/([^\s)>\"]+)")
-REVIEW_KIND = re.compile(r"<!-- gogogo:review v=\d+ [^>]*?\bkind=([a-z]+)")
+REVIEW_RECORD = re.compile(r"<!-- gogogo:review v=\d+ ([^>]*?)-->")
+RECORD_KIND = re.compile(r"\bkind=([a-z]+)")
+RECORD_END = re.compile(r"\bend=([a-z-]+)")
 WRITE_PERMISSIONS = {"admin", "maintain", "write"}
 
 MODELS = {"fable", "opus", "sonnet", "inherit"}
@@ -80,7 +83,10 @@ def card(number, title, url, comments, labels):
         if c.get("writer") is True and not MARKED.search(c["body"])
     ]
     requeued = sum(1 for c in comments if (m := REQUEUE.search(c["body"])) and m.group(1) == reason)
-    kinds = [m.group(1) for c in comments if c.get("writer") is True for m in REVIEW_KIND.finditer(c["body"])]
+    records = [m.group(1) for c in comments if c.get("writer") is True for m in REVIEW_RECORD.finditer(c["body"])
+               if RECORD_KIND.search(m.group(1))]
+    kind = RECORD_KIND.search(records[-1]).group(1) if records else None
+    end = RECORD_END.search(records[-1]) if records else None
     return {
         "number": number,
         "title": title,
@@ -90,7 +96,8 @@ def card(number, title, url, comments, labels):
         "branch": branch.group(1) if branch else None,
         "answers": answers,
         "requeued": requeued,
-        "kind": kinds[-1] if kinds else None,
+        "kind": kind,
+        "end": end.group(1) if end else None,
         "labels": labels,
     }
 
