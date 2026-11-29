@@ -220,10 +220,14 @@ order, checking each step before starting the next:
    `**Why <ref> must ship first:** <what needs it live in production>`,
    with `<ref>` written as on the `**Blocked by:**` line. Either wait is
    never a stop in `## Verification`, an Approvals row, or a step waiting
-   for a person's comment: a gate is for a person's judgement only. For each ref on the
+   for a person's comment: a gate is for a person's judgement only. When a ref
+   on the line is a tracking issue (one that stays open by design) and the
+   blocked work waits only for a merge, the ref is marked `(merged: #<pr>)`, or
+   `(merged: <branch>)` when no pull request exists yet, instead of left bare;
+   never both marks on one ref. For each ref on the
    spec's `**Blocked by:**` line in `## Context` (none: skip this step without
    a word), run `<tracker.tool> block <N> --by <ref>`, the ref without its
-   `(shipped)` mark (for `shared`,
+   mark, `(shipped)` or `(merged: …)` (for `shared`,
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tracker.py" block <N> --by <ref>`). It
    sets GitHub's "blocked by" link and reads it back from the blocker's side.
    Report each result. A non-zero exit is reported and does not withhold the

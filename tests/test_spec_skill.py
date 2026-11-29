@@ -508,6 +508,16 @@ class ShipWait(unittest.TestCase):
         self.assertIn("`references/posting.md` step 7", sentence)
 
 
+class MergedMark(unittest.TestCase):
+    """gogogo#348: a tracking-issue ref waiting only for a merge is marked, and the mark comes off for block."""
+
+    def test_step_7_marks_and_strips(self):
+        step = " ".join(POSTING.read_text(encoding="utf-8").split("\n7. **", 1)[1].split("\n8. **", 1)[0].split())
+        self.assertIn("(merged:", step)
+        self.assertIn("never both marks", step)
+        self.assertIn("without its mark", step)
+
+
 class ItemConflicts(unittest.TestCase):
     REF = SKILL.parent / "references" / "item-conflicts.md"
 

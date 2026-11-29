@@ -62,7 +62,10 @@ For each card, in this order:
    answer is a writer's comment after the stop with no gogogo marker (the
    list's `answers`). In this order:
    1. Record it (see *Record an answer*).
-   2. The card has an open blocker in the list's `blocked_by`: **Leave**, the
+   2. The card has an open blocker in the list's `blocked_by`, after applying
+      `/gogogo:auto-dev`'s `references/blocked.md` rule 9 to a ref marked
+      `(merged: …)` (the card's body read with `gh issue view`, the base the
+      profile's `integration.base`, else the repo's default branch): **Leave**, the
       comment naming each blocker.
    3. The answer says the remaining steps are a person's, or that the card
       stays: **Leave**, the comment quoting the answer's line that says so.

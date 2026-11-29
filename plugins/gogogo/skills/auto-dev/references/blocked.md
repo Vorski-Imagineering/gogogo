@@ -2,6 +2,12 @@
 
 Part of `/gogogo:auto-dev`. Read it in full. Section names and § numbers here are `SKILL.md`'s. `${CLAUDE_PLUGIN_ROOT}` below is not filled in for you: it is the plugin's folder, the one whose `scripts/` `SKILL.md` names in full.
 
+## Contents
+
+- What each row carries (rule 1)
+- Passing a row over, and what is handed back (rules 2 to 8)
+- A blocker the spec waits on only for a named merge (rule 9)
+
 GitHub's issue dependencies ("blocked by", "blocking") say which issue waits
 for which. They show on both issues and on the board, and `tracker.py` reads
 them in the same board read §1 already makes.
@@ -73,3 +79,30 @@ them in the same board read §1 already makes.
    triage-only nothing is handed back, and the report (the triage-only report,
    or §9's) heads the *blocked* list `blocked (a run would hand these back at
    its close)`.
+9. **A blocker the spec waits on only for a named merge.** A tracking issue
+   stays open by design, so its `open` entry would pass over every row that
+   waits on it for good. Before rule 2 passes a row over for an `open`
+   `blocked_by` entry, read the row's body (as rule 5 does) and take each ref
+   on its `**Blocked by:**` line marked `(merged: <what>)`, where `<what>` is
+   `#<pr>` or a branch name; the ref is matched to its `blocked_by` entry as
+   rule 5 matches one. For an `open` entry matched to such a ref that is not
+   also marked `(shipped)`:
+   - `#<pr>`: run the plugin's `scripts/verify_merged.py` as
+     `verify_merged.py <pr> <integration.base> --repo <tracker.code_repo>`,
+     with no `--open`: it reads a merge that already happened, not one this
+     run made. Exit 0 (merged): this entry counts as `merged` for this row,
+     in rules 2 to 5.
+   - A branch name:
+     `gh pr list --repo <tracker.code_repo> --head <branch> --base <integration.base> --state merged --json number`.
+     Exactly one pull request: run the command above on its number. None or
+     several: the entry stays `open`.
+   - Any other exit of `verify_merged.py` (not merged, cannot tell), a failed
+     `gh`, or a pull request that merged into another branch: the entry stays
+     `open`, and rule 2's skip line says it:
+     `skip (blocked by <ref> (<where>; merge <what> not on <base>))`.
+   - A taken row's triage line is
+     `take (blocker <ref> counts as merged: <what> is on <base>)`. Triage-only
+     prints the same lines. Rule 7 applies: the check is made again at every
+     read of the list.
+   - An entry whose ref has no mark is read as before. The mark never changes
+     `blocker_state` on the board and never moves a card.
