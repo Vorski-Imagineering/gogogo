@@ -131,7 +131,7 @@ Then confirm all of these before touching an issue: a gap found mid-run leaves f
 14. **The profile's `preflight.extra`**, each as it says. A check that says
    "report only" is reported and never acted on.
 15. **The installed plugin is current, reported, not acted on:** `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plugin_freshness.py"`.
-   A line it prints goes at the top of the run report; it never stops the run.
+   A line it prints goes at the top of the run report; it never stops the run. Triage-only runs it too.
 16. **Run PRs merged after their run** (only when `integration.strategy` is
    `run-branch-pr` and the profile has `tracker.tool`): move the cards a
    late-merged run PR carried, as `references/merge.md` *Cards a late-merged
