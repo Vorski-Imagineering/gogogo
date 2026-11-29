@@ -43,8 +43,7 @@ Any `warning:` line the check printed goes, verbatim, at the top of your report 
 `<tracker.tool>` below means the profile's `tracker.tool`; when that is
 `shared`, it is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tracker.py"`.
 
-Then confirm all of these before touching an issue. Discovering a gap mid-run
-means finished work sits unverified while you go and ask.
+Then confirm all of these before touching an issue: a gap found mid-run leaves finished work unverified while you go and ask.
 
 1. **The tree is clean.** Uncommitted changes are not yours to commit or
    discard. Stop and ask.
@@ -131,7 +130,9 @@ means finished work sits unverified while you go and ask.
    fixed. Triage-only mode runs it too, since it only reads.
 14. **The profile's `preflight.extra`**, each as it says. A check that says
    "report only" is reported and never acted on.
-15. **Run PRs merged after their run** (only when `integration.strategy` is
+15. **The installed plugin is current, reported, not acted on:** `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plugin_freshness.py"`.
+   A line it prints goes at the top of the run report; it never stops the run.
+16. **Run PRs merged after their run** (only when `integration.strategy` is
    `run-branch-pr` and the profile has `tracker.tool`): move the cards a
    late-merged run PR carried, as `references/merge.md` *Cards a late-merged
    run PR carried* says, and no others. Its lines go at the top of the run

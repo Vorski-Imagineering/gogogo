@@ -154,6 +154,17 @@ class Line(unittest.TestCase):
         self.assertEqual(list(obj), ["systemMessage"])
         self.assertEqual(obj["systemMessage"], LINE.format(name="myrepo"))
 
+    def test_a_behind_install_adds_its_note_before_the_pointer(self):
+        repo = repo_with_profile()
+        with mock.patch.object(session_status.plugin_freshness, "freshness",
+                               return_value="gogogo 116bc64 is 2 commits behind: X"):
+            _, out, _ = run_main(repo, Board())
+        self.assertEqual(message(out), LINE.format(name="myrepo").replace(
+            " — /gogogo:status", " · gogogo 116bc64 is 2 commits behind: X — /gogogo:status"))
+        with mock.patch.object(session_status.plugin_freshness, "freshness", return_value=None):
+            _, out, _ = run_main(repo, Board())
+        self.assertEqual(message(out), LINE.format(name="myrepo"))
+
     def test_reads_through_the_profile_with_a_time_limit(self):
         repo = repo_with_profile()
         board = Board()

@@ -25,6 +25,10 @@ there (the `status_since` of `tracker.py list --json`, aged as `waiting.py`
 does); no age when the column is empty or no card has that time. The board is
 read once (`fields`, then one `list --json`).
 
+When the installed plugin is behind its repository (`plugin_freshness.py`), one more
+part, the note naming the update commands, comes after `<n> PRs open`; it is left out
+when that read fails, or when no time is left in the budget.
+
 With no profile at or above the folder it prints nothing. A broken profile, or
 a read that fails or outlasts the 15-second budget, gives one
 `gogogo: status unavailable: …` line. It always exits 0, and errors go to
@@ -47,6 +51,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 try:
+    import plugin_freshness  # noqa: E402
     import profile_check  # noqa: E402
     from waiting import age  # noqa: E402  (the same ages as waiting.py and /gogogo:status)
 except ImportError:  # a Python before 3.11 has no tomllib: say nothing, never a hook error
@@ -122,7 +127,7 @@ def independence(settings, environ=None):
     return f"independence: {shown}{unset}"
 
 
-def status_line(profile, settings, run, clock, now=None):
+def status_line(profile, settings, run, clock, now=None, project_dir=None):
     deadline = clock() + BUDGET
     tracker = settings.get("tracker") or {}
     parts = []
@@ -163,17 +168,21 @@ def status_line(profile, settings, run, clock, now=None):
     if not prs.isdigit():
         raise ReadFailed(f"pull requests unreadable: gh printed {prs[:40]!r}")
     parts.append(f"{prs} PRs open")
+    if deadline - clock() > 0:
+        note = plugin_freshness.freshness(HERE.parent, project_dir, run, deadline - clock())
+        if note:
+            parts.append(note)
     return f"gogogo · {profile.parent.parent.name} · {independence(settings)} · " + " · ".join(parts) + " — /gogogo:status for detail"
 
 
-def message(profile, run, clock, now=None):
+def message(profile, run, clock, now=None, project_dir=None):
     """The line to show for the profile at `profile`."""
     try:
         settings, _ = profile_check.split_profile(profile.read_text(encoding="utf-8"))
     except (profile_check.ProfileError, OSError, UnicodeDecodeError) as exc:
         return UNAVAILABLE + (str(exc).strip().splitlines() or [type(exc).__name__])[0]
     try:
-        return status_line(profile, settings, run, clock, now)
+        return status_line(profile, settings, run, clock, now, project_dir)
     except ReadFailed as exc:
         return UNAVAILABLE + str(exc) + " · " + independence(settings)
 
@@ -188,7 +197,7 @@ def main(start=None, run=None, clock=None, now=None):
         if found.is_absolute():  # not found: find_profile answers with the bare relative default
             profile = found
             line = message(profile, run or subprocess.run, clock or time.monotonic,
-                           now or datetime.now(timezone.utc))
+                           now or datetime.now(timezone.utc), Path(start or os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd()))
     except Exception as exc:  # never a traceback on stdout, never a non-zero exit
         traceback.print_exc()
         if profile is not None:
