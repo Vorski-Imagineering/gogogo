@@ -41,7 +41,7 @@ Any `warning:` line the check printed goes, verbatim, at the top of your report 
    `.gitignore` yourself. The walk id is
    `$(date -u +%Y%m%d-%H%M)-$(openssl rand -hex 2)`. A folder the person names
    holds walks the same way, `<that folder>/<walk id>/`. Before creating a walk
-   there, scan the named folder for a `log.md` of its own or a `<walk id>/log.md`
+   there, scan the named folder for a `<walk id>/log.md`
    with no `Closed:` line and offer them as *Resume* does (newest first, up to
    three, and **start a new walk**). That folder is committed only
    when they say so, and then only that walk's files:

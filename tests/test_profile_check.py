@@ -1214,7 +1214,6 @@ class SkillsReportWarnings(unittest.TestCase):
                 self.assertIn("warning:", path.read_text(encoding="utf-8"))
 
 
-
 class SkillNames(unittest.TestCase):
     def test_every_skill_name_is_a_skill_folder(self):
         """Guards a name --for checks that is no skill's own folder (gogogo#350)."""

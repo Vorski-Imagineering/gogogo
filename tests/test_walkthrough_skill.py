@@ -56,9 +56,9 @@ class CloseTheRound(unittest.TestCase):
 class NamedFolderIsScanned(unittest.TestCase):
     """The person's own folder is scanned for an unclosed walk at the start, not only inside the continue question."""
 
-    def test_start_names_the_unclosed_marker(self):
+    def test_start_scans_the_named_folder_for_the_unclosed_marker(self):
         start = SKILL.read_text(encoding="utf-8").split("\n## Start", 1)[1].split("\n## ", 1)[0]
-        self.assertIn("Closed:", start)
+        self.assertRegex(" ".join(start.split()), r"named folder.*?Closed:")
 
 
 if __name__ == "__main__":
