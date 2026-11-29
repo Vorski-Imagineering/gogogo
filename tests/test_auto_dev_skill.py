@@ -458,6 +458,26 @@ class CloseReport(unittest.TestCase):
             self.assertIn(words, close)
 
 
+class InProgressBlock(unittest.TestCase):
+    """gogogo#349: the close report lists in-progress cards whose code has merged, and only proposes."""
+
+    REF = SKILL.parent / "references" / "in-progress.md"
+
+    def test_reference_holds_the_block(self):
+        text = self.REF.read_text(encoding="utf-8")
+        for words in ("list --status", "--state merged", "Is someone building it already?", "IN PROGRESS",
+                      "propose: move to", "moves no card"):
+            self.assertIn(words, text)
+
+    def test_close_names_the_reference_once(self):
+        close = section(SKILL.read_text(encoding="utf-8"), "9. Close the run")
+        self.assertIn("references/in-progress.md", close)
+        for other in (SKILL.parent / "references").glob("*.md"):
+            if other != self.REF:
+                self.assertNotIn("in-progress.md", other.read_text(encoding="utf-8"), other.name)
+        self.assertLessEqual(len(SKILL.read_text(encoding="utf-8").splitlines()), 500)
+
+
 class ItemConflictSkip(unittest.TestCase):
     def test_the_decision_reason_covers_an_item_conflict(self):
         """Guards a conflict skip having a reason the stats count (gogogo#295 case 4)."""

@@ -408,7 +408,7 @@ every issue taken with its outcome and merge commit (and *label added by
 the run* for each one §2 labelled), every issue skipped with the reason and its column, anything left half-done with its branch, every other card
 moved to `tracker.columns.needs_human` (taken, then stopped) with its Needs-you line, the reverted
 fixes and the stranded
-work from preflight, anything the profile's `stop.extra` checks raised, and
+work from preflight, anything the profile's `stop.extra` checks raised, the `IN PROGRESS` block (`references/in-progress.md`), and
 the `notify failed` lines §8 says are due. It also lists every
 `**Suspected gogogo fault:**` line written in this run (form and rules in
 `references/gogogo-faults.md` in this plugin), each with its issue's link; a
