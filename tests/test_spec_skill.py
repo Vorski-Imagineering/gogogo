@@ -230,6 +230,14 @@ class SeveralIssues(unittest.TestCase):
         for setting in re.findall(r"`(tracker\.[a-z_.]+)`", sub):
             self.assertIn(setting, pc.FIELDS, setting)
 
+    def test_a_ready_skip_still_moves_its_card(self):
+        sub = " ".join(" ".join(several_lines()).split())
+        rule3 = sub.split("3. ")[1].split(" 4. ")[0]
+        self.assertIn("Posting step 9", rule3)
+        self.assertIn("skipped: already ready", sub.split("7. ")[1])
+        step9 = " ".join(posting_lines()).split("9. **Move the card")[1][:400]
+        self.assertIn("ready already", " ".join(step9.split()))
+
     def test_choice_four_points_at_run_rule(self):
         sub = section(skill_text(), DECLINED, "### ")
         start = next(i for i, line in enumerate(sub) if line.startswith("4. "))
