@@ -131,9 +131,8 @@ status.
   `spec_lint.py` withhold the label (an Approvals row with the request, the
   existing `Not approved:` line rewritten to name what waits, and the Hard-stop
   check's verdict line rewritten as `**Verdict: proposal — <what waits> waits
-  for a re-spec.**`); run the lint after the edit, and when it prints an
-  `error:` line, or its last line is not `label: withhold (…)`, put the body
-  back and say so.
+  for a re-spec.**`); run the lint after the edit, and when
+  its last line is not `label: withhold (…)`, put the body back and say so.
 - **Re-spec.** Run `/gogogo:spec <n>` in this session, then requeue as above.
   For a re-spec later, use Back to New.
 - **Leave.** Nothing else changes: post a comment saying what was left and
