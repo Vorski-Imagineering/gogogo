@@ -36,6 +36,10 @@ rule here is a failing test, not a silent gap.
 The review ended for a person: the Needs-you names a commit that has had no
 review round after it, or a defect the review could not fix.
 
+0. **The review already ended on an open defect:** the list's `end` is
+   `third-attempt` or `unfixable`. Run no round; go to step 3. The question
+   says no round was run because the review ended `<end>`, and the Needs-you
+   names the findings still open.
 1. Run one review round on the commit the Needs-you names, by `/gogogo:dev`
    §5's rules (`plugins/gogogo/skills/dev/references/review.md`), in a worktree
    of the branch.
