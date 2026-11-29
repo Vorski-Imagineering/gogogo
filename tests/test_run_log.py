@@ -134,6 +134,13 @@ class TestReaders(RunLogCase):
         out = self.rl("summary")
         self.assertEqual((out.returncode, out.stdout.strip()), (3, "no timed steps"))
 
+    def test_summary_last_must_be_positive(self):
+        run = self.start()
+        span = self.begin(run, "build", T.format(0, 10))
+        self.end(run, span, T.format(0, 20))
+        for value in ("0", "-1"):
+            self.assertEqual(self.rl("summary", "--last", value).returncode, 2, value)
+
     def suites(self, first, second):
         run = self.start()
         for n, sha in enumerate((first, second)):

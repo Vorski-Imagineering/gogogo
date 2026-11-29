@@ -323,6 +323,13 @@ def cmd_summary(args):
     return 0
 
 
+def positive(text):
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return value
+
+
 def build_parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--at", type=at_arg, help="ISO UTC time to record, for tests; default now")
@@ -365,7 +372,7 @@ def build_parser():
     p = add("summary", cmd_summary)
     group = p.add_mutually_exclusive_group()
     group.add_argument("--run", type=run_arg)
-    group.add_argument("--last", type=int, default=1)
+    group.add_argument("--last", type=positive, default=1)
     p.add_argument("--json", action="store_true")
     return parser
 
