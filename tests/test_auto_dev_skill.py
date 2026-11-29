@@ -408,13 +408,25 @@ class ShipWait(unittest.TestCase):
             self.assertIn(words, text)
 
 
+class MergedMark(unittest.TestCase):
+    """gogogo#348: a tracking issue is not a blocker once the merge the spec names is on the base."""
+
+    def test_rule_9_names_the_check(self):
+        text = (SKILL.parent / "references" / "blocked.md").read_text(encoding="utf-8")
+        numbers = [int(n) for n in re.findall(r"^(\d+)\. \*\*", text, re.M)]
+        self.assertEqual(numbers, list(range(1, 10)))
+        rule = " ".join(text.split("\n9. **")[1].split())
+        for words in ("(merged:", "verify_merged.py", "--head", "counts as merged"):
+            self.assertIn(words, rule)
+
+
 class BlockedHandedBack(unittest.TestCase):
     """gogogo#345: a row still blocked at the close is handed back, once."""
 
     def test_a_row_still_blocked_is_handed_back_at_the_close(self):
         text = (SKILL.parent / "references" / "blocked.md").read_text(encoding="utf-8")
         numbers = [int(n) for n in re.findall(r"^(\d+)\. \*\*", text, re.M)]
-        self.assertEqual(numbers, list(range(1, 9)))
+        self.assertEqual(numbers, list(range(1, 10)))
         rule = " ".join(text.split("8. **")[1].split())
         for words in ("Hand back a skip", "`blocked`", "run closed", "triage-only"):
             self.assertIn(words, rule)

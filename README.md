@@ -85,7 +85,8 @@ repo first ([Adopting it in a repo](#adopting-it-in-a-repo), step 1).
    with a note saying what you need to do; one still missing a decision is
    skipped and named in the run's report. One waiting on another open issue
    carries GitHub's "blocked by" link and is passed over during the run, until
-   that issue merges, or until it ships when the spec marks it `(shipped)`;
+   that issue merges, or until it ships when the spec marks it `(shipped)`, or
+   until the merge the spec names has happened, when it marks the ref `(merged: …)`;
    one still blocked when the run closes goes to `Human!Help!` with a note
    naming the blocker. Preview the run first with
    `/gogogo:auto-dev --triage-only`, which changes nothing.
