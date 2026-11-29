@@ -49,7 +49,8 @@ HUMAN = "human-help"
 SENTRY = "sentry-debug"
 GUIDED = "guided-review"
 DOCS = "docs"
-SKILLS = (SPEC, ONE, LOOP, TEST, TECH, ROADMAP, STATUS, IDEA, HUMAN, SENTRY, GUIDED, DOCS)
+WALK = "walkthrough"
+SKILLS = (SPEC, ONE, LOOP, TEST, TECH, ROADMAP, STATUS, IDEA, HUMAN, SENTRY, GUIDED, DOCS, WALK)
 # Skills a repo adopts by adding a table: checked with no --for only when the
 # profile has it.
 OPT_IN = {TEST: "auto_test", SENTRY: "sentry", GUIDED: "auto_test"}
