@@ -102,7 +102,7 @@ Read the body, add the row, and write it back with `gh issue edit <n> --repo
 ## Outcomes
 
 Each outcome posts one comment on the issue saying what was done and why,
-with its own line `<!-- gogogo:human-help v=1 outcome=<requeue|close|backlog|respec|leave> -->`,
+with its own line `<!-- gogogo:human-help v=1 outcome=<requeue|close|backlog|new|respec|leave> -->`,
 so the next run never reads it as an answer. Confirm every move by its exit
 status.
 
@@ -122,7 +122,19 @@ status.
   Name the branch in the comment. Do not delete the branch.
 - **Back to Backlog.** Remove the ready label, then move the card to
   `Backlog`. Offered only when `tracker.py fields` shows a Backlog column.
+- **Back to New**, for a re-spec later. Remove the ready label, then
+  `tracker.py move <n> --from needs_human --to "<column>"`, where `<column>` is
+  the one board column whose name holds the word `New` (as `/gogogo:spec`'s
+  *Given nothing to spec* finds it). Offered only when exactly one column
+  matches; with none or two, the report says why it was not offered. The comment says the card waits for `/gogogo:spec <n>`. The body
+  changes only when the person asks for it, and then only by lines that make
+  `spec_lint.py` withhold the label (an Approvals row with the request, the
+  existing `Not approved:` line rewritten to name what waits, and the Hard-stop
+  check's verdict line rewritten as `**Verdict: proposal — <what waits> waits
+  for a re-spec.**`); run the lint after the edit, and when
+  its last line is not `label: withhold (…)`, put the body back and say so.
 - **Re-spec.** Run `/gogogo:spec <n>` in this session, then requeue as above.
+  For a re-spec later, use Back to New.
 - **Leave.** Nothing else changes: post a comment saying what was left and
   why, and the report says why too.
 

@@ -81,5 +81,15 @@ class AnswerButBlocked(unittest.TestCase):
             self.assertIn(name, SKILL_MD)
 
 
+class Outcomes(unittest.TestCase):
+    def test_back_to_new_is_an_outcome(self):
+        outcomes = SKILL_MD.split("## Outcomes")[1].split("\n## ")[0]
+        marker = re.search(r"outcome=<([^>]*)>", outcomes)
+        self.assertIn("new", marker.group(1).split("|"))
+        item = " ".join(outcomes.split("- **Back to New**")[1].split("- **Re-spec.**")[0].split())
+        for name in ("--from needs_human", "New", "spec_lint.py", "label: withhold"):
+            self.assertIn(name, item)
+
+
 if __name__ == "__main__":
     unittest.main()
