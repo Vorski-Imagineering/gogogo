@@ -126,7 +126,7 @@ status.
   `tracker.py move <n> --from needs_human --to "<column>"`, where `<column>` is
   the one board column whose name holds the word `New` (as `/gogogo:spec`'s
   *Given nothing to spec* finds it). Offered only when exactly one column
-  matches. The comment says the card waits for `/gogogo:spec <n>`. The body
+  matches; with none or two, the report says why it was not offered. The comment says the card waits for `/gogogo:spec <n>`. The body
   changes only when the person asks for it, and then only by lines that make
   `spec_lint.py` withhold the label (an Approvals row with the request, and
   the existing `Not approved:` line rewritten to name what waits); run the lint after the edit, and when
