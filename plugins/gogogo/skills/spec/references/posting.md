@@ -33,12 +33,22 @@ order, checking each step before starting the next:
    (*Before you write* § 0) at once: the issue starts here.
 1. **Save the current body to the scratchpad before anything else**, and
    check nobody changed the issue since it started:
-   `gh issue view <N> --repo <tracker.issues_repo> --json body,labels > <scratch>/issue-<N>-now.json`,
+   `gh issue view <N> --repo <tracker.issues_repo> --json body,labels,comments > <scratch>/issue-<N>-now.json`,
    then write its body, from that same read, to `<scratch>/issue-<N>-original.md`
    (`python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])' < <scratch>/issue-<N>-now.json > <scratch>/issue-<N>-original.md`).
    Confirm the file is non-empty (unless the issue body is empty). Then
    compare `body` and the set of label names with `issue-<N>-start.json`
-   (*Before you write* § 0). Comments and `updatedAt` are not compared.
+   (*Before you write* § 0). `updatedAt` is not compared.
+   First list the comments added since the issue started: those in
+   `issue-<N>-now.json` whose `url` is not in `issue-<N>-start.json`'s
+   `comments` (a start snapshot with no `comments` counts every comment as
+   new). Any found, before the body is compared: post nothing and add no
+   label. Show each one (author, time, link, its first lines) and ask:
+   **post anyway** or **stop**. *Post anyway*: go on, and the reply names each
+   comment. *Stop*, a decline, or no person to ask: stop this issue, say it
+   was commented on meanwhile, and name the draft's scratchpad path; in a run
+   of several, its final-report line is
+   *skipped: commented on meanwhile*.
    - The same: go on to step 2.
    - Different: post nothing and add no label. Show the person what changed
      (a diff of the two bodies, and the labels added or removed), then ask:
@@ -239,8 +249,8 @@ order, checking each step before starting the next:
    A spec that stops at a gate is still worth posting; it just is not ready
    until the gate is cleared.
 
-   Then take the start snapshot again (*Before you write* § 0): the body and
-   labels are now this run's own, so a later pass through Posting in this
+   Then take the start snapshot again (*Before you write* § 0): the body,
+   labels and comments are now this run's own, so a later pass through Posting in this
    run does not read them as someone else's change.
 9. **Move the card to the queue.** Only when step 8 applied the label (or rule 3 of
    *Several issues in one run* skipped the issue as ready already), the
