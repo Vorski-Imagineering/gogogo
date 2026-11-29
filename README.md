@@ -84,9 +84,11 @@ repo first ([Adopting it in a repo](#adopting-it-in-a-repo), step 1).
    (a failed check, a fix it could not prove) goes to the `Human!Help!` column
    with a note saying what you need to do; one still missing a decision is
    skipped and named in the run's report. One waiting on another open issue
-   carries GitHub's "blocked by" link and stays in `Dev Ready`, passed over
-   until that issue merges, or until it ships when the spec marks it
-   `(shipped)`. Preview the run first with
+   carries GitHub's "blocked by" link and is passed over during the run, until
+   that issue merges, or until it ships when the spec marks it `(shipped)`, or
+   until the merge the spec names has happened, when it marks the ref `(merged: …)`;
+   one still blocked when the run closes goes to `Human!Help!` with a note
+   naming the blocker. Preview the run first with
    `/gogogo:auto-dev --triage-only`, which changes nothing.
 
 ### auto-dev under `/goal`
@@ -320,7 +322,7 @@ rebased.
 | `/gogogo:human-help` | Works the Human!Help! column: for each card whose question an answer has settled, records the answer and requeues it; asks you one question per card that needs a decision; leaves the rest in the column with a reason. Never a Hard Stop without your answer. |
 | `/gogogo:idea` | Files what the session has found as an un-specced issue (request, findings, open questions), after showing you the draft. No further research; `/gogogo:spec` designs it later. When you name gogogo's own tracker, it files a suspected gogogo fault there, only after `name_check.py` finds none of this repo's names in the title and body. |
 | `/gogogo:dev` | One issue end to end: read, triage, find the cause, change, review, verify on real data, report, move the card. An issue you authorised through `/gogogo:human-help` is reviewed until it is clean, on the model and effort you named. |
-| `/gogogo:auto-dev` | Works the ready queue unattended, one issue after another, each on its own branch. Takes the queue top to bottom as the board shows it, and passes over a card GitHub marks as blocked by an open issue (or, when the card's spec marks that blocker `(shipped)`, one not yet in production). `--triage-only` reads the queue and changes nothing. |
+| `/gogogo:auto-dev` | Works the ready queue unattended, one issue after another, each on its own branch. Takes the queue top to bottom as the board shows it, and passes over a card GitHub marks as blocked by an open issue (or, when the card's spec marks that blocker `(shipped)`, one not yet in production; a blocker marked `(merged: …)` stops blocking once that merge is on the base), handing it back to the needs-a-person column at the close if it is still blocked. Its close report lists the cards left in progress whose code has already merged, proposing a column for each and moving nothing. `--triage-only` reads the queue and changes nothing. |
 | `/gogogo:setup` | Opens with the repo's setup and configuration, then onboards it, or checks it is still set up right: plugin settings, profile, Hard Stops, board and columns, ready label, competing local skills. |
 | `/gogogo:wrap-up` | Before you close a session: finds anything uncommitted, unpushed, stranded or still running, saves what the session learned, and says plainly whether it is safe to close. |
 | `/gogogo:tech-eval` | Evaluates a library, service or tool against the repo before anyone adopts it, and records the verdict in the repo's decisions register. |
@@ -360,7 +362,8 @@ Scripts the skills call, all in `plugins/gogogo/scripts/`:
 - `setup_check.py`: the read-only check behind `/gogogo:setup`.
 - `roadmap_status.py`: compares a roadmap document's marks with the tracker, and rewrites the ones that disagree with `--write`.
 - `roadmap_milestones.py`: plans, as JSON, the milestone changes that keep a roadmap's linked sections and GitHub's milestones in step, and applies only the ids it is given. It never deletes a milestone.
-- `session_status.py`: the plugin's session-start hook; prints that one-line status, or nothing outside a repo with a profile.
+- `session_status.py`: the plugin's session-start hook; prints that one-line status, and a note when the installed plugin is behind, or nothing outside a repo with a profile.
+- `plugin_freshness.py`: says when the installed gogogo is behind its repository's default branch, and the commands that update it; the session-start line and auto-dev's preflight show it. Read-only, and silent on any error.
 - `record_outcome.py`: renders and records an auto-test outcome: comment first, then labels, close and card, then reads the issue back; with `--walk`, a guided-review outcome, which is a comment only off the confirming environment.
 
 Agents the skills start, in `plugins/gogogo/agents/`: `build-high`, `build-xhigh` and `build-max` each run one issue's build at that effort, when the issue's Approvals authorise it.

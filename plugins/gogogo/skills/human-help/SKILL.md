@@ -38,8 +38,8 @@ Exit 0 gives each card, oldest first: its number, title, `reason` (the stop
 reason, or `skip`, or `none`), its `needs_you` line, the `branch` it names,
 its `answers` (comments by someone with write access after the stop, leaving
 out any with a line starting `<!-- gogogo:`), its `requeued` count for that
-same reason, the `kind` of its newest `<!-- gogogo:review … -->` record (or
-null), and its open blockers, `blocked_by`. Exit 2 means the board or an issue could
+same reason, the `kind` and `end` of its newest `<!-- gogogo:review … -->` record (each
+or null), and its open blockers, `blocked_by`. Exit 2 means the board or an issue could
 not be read: **stop and report it.** A failed read is never an empty column.
 
 Say the list in one line per card before working any of them: number, reason,
@@ -62,7 +62,10 @@ For each card, in this order:
    answer is a writer's comment after the stop with no gogogo marker (the
    list's `answers`). In this order:
    1. Record it (see *Record an answer*).
-   2. The card has an open blocker in the list's `blocked_by`: **Leave**, the
+   2. The card has an open blocker in the list's `blocked_by`, after applying
+      `/gogogo:auto-dev`'s `references/blocked.md` rule 9 to a ref marked
+      `(merged: …)` (the card's body read with `gh issue view`, the base the
+      profile's `integration.base`, else the repo's default branch): **Leave**, the
       comment naming each blocker.
    3. The answer says the remaining steps are a person's, or that the card
       stays: **Leave**, the comment quoting the answer's line that says so.
@@ -102,7 +105,7 @@ Read the body, add the row, and write it back with `gh issue edit <n> --repo
 ## Outcomes
 
 Each outcome posts one comment on the issue saying what was done and why,
-with its own line `<!-- gogogo:human-help v=1 outcome=<requeue|close|backlog|respec|leave> -->`,
+with its own line `<!-- gogogo:human-help v=1 outcome=<requeue|close|backlog|new|respec|leave> -->`,
 so the next run never reads it as an answer. Confirm every move by its exit
 status.
 
@@ -122,7 +125,19 @@ status.
   Name the branch in the comment. Do not delete the branch.
 - **Back to Backlog.** Remove the ready label, then move the card to
   `Backlog`. Offered only when `tracker.py fields` shows a Backlog column.
+- **Back to New**, for a re-spec later. Remove the ready label, then
+  `tracker.py move <n> --from needs_human --to "<column>"`, where `<column>` is
+  the one board column whose name holds the word `New` (as `/gogogo:spec`'s
+  *Given nothing to spec* finds it). Offered only when exactly one column
+  matches; with none or two, the report says why it was not offered. The comment says the card waits for `/gogogo:spec <n>`. The body
+  changes only when the person asks for it, and then only by lines that make
+  `spec_lint.py` withhold the label (an Approvals row with the request, the
+  existing `Not approved:` line rewritten to name what waits, and the Hard-stop
+  check's verdict line rewritten as `**Verdict: proposal — <what waits> waits
+  for a re-spec.**`); run the lint after the edit, and when
+  its last line is not `label: withhold (…)`, put the body back and say so.
 - **Re-spec.** Run `/gogogo:spec <n>` in this session, then requeue as above.
+  For a re-spec later, use Back to New.
 - **Leave.** Nothing else changes: post a comment saying what was left and
   why, and the report says why too.
 

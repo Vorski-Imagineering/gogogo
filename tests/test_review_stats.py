@@ -557,8 +557,12 @@ class SkipsAndSessions(StatsBase):
         comments = [(1, v2()), (2, skip("lint")), (3, skip("lint")), (4, skip("decision")),
                     (5, skip("lunch")), (6, "<!-- gogogo:skip v=1 reason=<lint|nospec> session=<id|unknown> -->")]
         s = self.json_of(comments)["summary"]
-        self.assertEqual(s["skips"], {"lint": 2, "nospec": 0, "decision": 1, "hard-stop": 0})
+        self.assertEqual(s["skips"], {"lint": 2, "nospec": 0, "decision": 1, "hard-stop": 0, "blocked": 0})
         self.assertEqual(s["unreadable_skips"], 2)
+
+    def test_a_blocked_skip_is_counted_not_unreadable(self):
+        s = self.json_of([(1, v2()), (2, skip("blocked")), (3, skip("blocked"))])["summary"]
+        self.assertEqual((s["skips"]["blocked"], s["unreadable_skips"]), (2, 0))
 
     def test_a_skip_quoted_in_a_sentence_is_not_read(self):
         quoted = "the run posts `<!-- gogogo:skip v=1 reason=<lint|nospec> session=<id|unknown> -->` on it"

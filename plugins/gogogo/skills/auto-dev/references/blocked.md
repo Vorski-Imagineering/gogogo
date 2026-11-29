@@ -2,6 +2,12 @@
 
 Part of `/gogogo:auto-dev`. Read it in full. Section names and § numbers here are `SKILL.md`'s. `${CLAUDE_PLUGIN_ROOT}` below is not filled in for you: it is the plugin's folder, the one whose `scripts/` `SKILL.md` names in full.
 
+## Contents
+
+- What each row carries (rule 1)
+- Passing a row over, and what is handed back (rules 2 to 8)
+- A blocker the spec waits on only for a named merge (rule 9)
+
 GitHub's issue dependencies ("blocked by", "blocking") say which issue waits
 for which. They show on both issues and on the board, and `tracker.py` reads
 them in the same board read §1 already makes.
@@ -26,10 +32,10 @@ them in the same board read §1 already makes.
    ref is `#B`, or `owner/repo#B` for another repo, and `<where>` is its
    column on this board, or `<column> on <board>`, `not on <board>` or
    `<board> not readable` for a blocker with `related`, or `not on this board`.
-   Post no comment, move no card, write no marker and send no
-   `issue_skipped`: the link on the card already says why, and writing it on
-   every run would be noise. Show it in triage-only, and in §9's report under
-   *blocked*. Keep the ready label.
+   During the run, post no comment, move no card, write no marker and send
+   no `issue_skipped`: the link on the card already says why. Show it in
+   triage-only, and in §9's report under *blocked*. Keep the ready label
+   until rule 8 hands the row back at the close.
 3. **A `dropped` blocker and no `open` one: a skip** with reason `decision`,
    handed back by §2's *Hand back a skip*. Its Needs-you line names the
    blocker and how it closed (not planned, or a duplicate): whether the
@@ -45,8 +51,8 @@ them in the same board read §1 already makes.
    `skip (blocked by <ref> (until shipped, <where>))`, with `<where>` as in
    rule 2. When the ref has no entry, it is listed
    `skip (blocked by <ref> (until shipped, no blocked-by link))`. No comment,
-   no move, no marker and no `issue_skipped`; the ready label is kept, and
-   rule 7 applies. In a run this rule, not `/gogogo:dev`'s blocked-issue
+   no move, no marker and no `issue_skipped` during the run; the ready label is
+   kept until rule 8, and rule 7 applies. In a run this rule, not `/gogogo:dev`'s blocked-issue
    question, decides the row.
 6. **Order**, when the user gave none: the list's own order, the top of the
    column first, as the board shows it. A row rule 2 passes over is checked
@@ -61,3 +67,42 @@ them in the same board read §1 already makes.
    run expects to merge later: a row whose blocker is `open` at this read is
    passed over now, even when that blocker is taken first. Triage-only merges
    nothing, so there every such row is a skip.
+8. **Hand back what is still blocked at the close.** Outside triage-only,
+   before §9 sends *run closed*, each row the run's last list read still
+   passes over under rule 2 or rule 5 is handed back by §2's *Hand back a
+   skip*, with reason `blocked`. Its Needs-you line names each blocker as the
+   skip line does, and says to put the card back in `<tracker.queue>` with the
+   ready label once that blocker is merged (for `until shipped`, once it is in
+   production). It sends `issue_skipped` and counts among the run's skips. A
+   card handed back leaves the queue, so this happens once per card, not run
+   after run. In
+   triage-only nothing is handed back, and the report (the triage-only report,
+   or §9's) heads the *blocked* list `blocked (a run would hand these back at
+   its close)`.
+9. **A blocker the spec waits on only for a named merge.** A tracking issue
+   stays open by design, so its `open` entry would pass over every row that
+   waits on it for good. Before rule 2 passes a row over for an `open`
+   `blocked_by` entry, read the row's body (as rule 5 does) and take each ref
+   on its `**Blocked by:**` line marked `(merged: <what>)`, where `<what>` is
+   `#<pr>` or a branch name; the ref is matched to its `blocked_by` entry as
+   rule 5 matches one. For an `open` entry matched to such a ref that is not
+   also marked `(shipped)`:
+   - `#<pr>`: run the plugin's `scripts/verify_merged.py` as
+     `verify_merged.py <pr> <integration.base> --repo <tracker.code_repo>`,
+     with no `--open`: it reads a merge that already happened, not one this
+     run made. Exit 0 (merged): this entry counts as `merged` for this row,
+     in rules 2 to 5.
+   - A branch name:
+     `gh pr list --repo <tracker.code_repo> --head <branch> --base <integration.base> --state merged --json number`.
+     Exactly one pull request: run the command above on its number. None or
+     several: the entry stays `open`.
+   - Any other exit of `verify_merged.py` (not merged, cannot tell), a failed
+     `gh`, or a pull request that merged into another branch: the entry stays
+     `open`, and rule 2's skip line says it:
+     `skip (blocked by <ref> (<where>; merge <what> not on <base>))`.
+   - A taken row's triage line is
+     `take (blocker <ref> counts as merged: <what> is on <base>)`. Triage-only
+     prints the same lines. Rule 7 applies: the check is made again at every
+     read of the list.
+   - An entry whose ref has no mark is read as before. The mark never changes
+     `blocker_state` on the board and never moves a card.

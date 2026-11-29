@@ -31,7 +31,9 @@ Part of `/gogogo:spec`. Read it in full. Section names and § numbers here are `
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/spec_lint.py" <scratch>/issue-<n>-body.md
    ```
    exits 0 with a last line `label: apply`. Any other result means it is
-   specced like any other issue.
+   specced like any other issue. An issue skipped as ready already still goes
+   through Posting step 9, as if step 8 had applied the label, so its card
+   reaches the queue column unless it sits where step 9 leaves it.
 4. **One issue at a time.** Each issue goes through this whole skill: *Before
    you write*, the question rounds, and Posting steps 0 to 9. Only then does
    the next issue start. Ask about one issue only in each question call, and
@@ -54,8 +56,9 @@ Part of `/gogogo:spec`. Read it in full. Section names and § numbers here are `
    every issue not reached.
 7. **The final report** has one line per issue in the list: *specced and
    labelled*; *posted without the label* (naming Posting step 8's withholding
-   case); *left open* (with the question); *skipped* (closed, a pull request,
-   or already ready); *skipped: being built* (with the column or pull
+   case); *left open* (with the question); *skipped* (closed, or a pull request);
+   *skipped: already ready* (with its card's result from Posting step 9, as for
+   *specced and labelled*); *skipped: being built* (with the column or pull
    request); *closed: nothing hits it today*; *not filed: nothing hits it
    today*; *stopped: nothing hits it today, no answer*; *parked in
    <column>*, *closed: cannot be acted on yet*, *not parked* or *not closed*
@@ -65,7 +68,7 @@ Part of `/gogogo:spec`. Read it in full. Section names and § numbers here are `
    or *stopped: cannot be acted on yet, no answer* (*Before you write* § 6,
    item 4);
    *skipped: changed by someone else meanwhile* (kept, or nobody to ask;
-   Posting step 1); *replaced a version posted meanwhile*; *stopped: the
+   Posting step 1); *replaced a version posted meanwhile*; *skipped: commented on meanwhile* (stopped, or nobody to ask; Posting step 1); *stopped: the
    public-tracker re-read removed what the lint needs* (Posting step 2); or *not reached*
    (with why the run stopped). Each
    *specced and labelled* line ends with its card's result from Posting step

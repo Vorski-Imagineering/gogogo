@@ -36,6 +36,10 @@ rule here is a failing test, not a silent gap.
 The review ended for a person: the Needs-you names a commit that has had no
 review round after it, or a defect the review could not fix.
 
+0. **The review already ended on an open defect:** the list's `end` is
+   `third-attempt` or `unfixable`. Run no round; go to step 3. The question
+   says no round was run because the review ended `<end>`, and the Needs-you
+   names the findings still open.
 1. Run one review round on the commit the Needs-you names, by `/gogogo:dev`
    §5's rules (`plugins/gogogo/skills/dev/references/review.md`), in a worktree
    of the branch.
@@ -106,6 +110,8 @@ like the rest of the question: no file names, flags or exit codes.
 An auto-dev triage skip: the issue was not workable at triage (a missing
 decision, a lint failure, or a Hard Stop with no approval row). Always a
 question. For a Hard Stop, it lists the change's edge cases as `hard-stop` says.
+
+A `blocked` skip (auto-dev's `references/blocked.md` rule 8): read each blocker its Needs-you names with `<tracker.tool> show <n>`. Offer the requeue only when every one is merged, or for an `until shipped` blocker, in production. Otherwise the question names what is still open, and its first choice is to leave the card.
 
 ## `none`
 

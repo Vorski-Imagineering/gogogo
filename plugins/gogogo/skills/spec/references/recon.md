@@ -108,8 +108,11 @@ so it is handed back after the whole build. Find these tests while you write
 the spec and name them.
 
 1. For each Design item that changes behaviour, grep the files the profile's
-   lanes' `tests` patterns name for the setting, function, message or column
-   it changes.
+   lanes' `tests` patterns name for every name the changed value goes by: the
+   function that reads or writes it, the views or commands that call it, the
+   setting or flag key, every constant that holds that key, the message, and
+   the column. A test that asserts the old behaviour through a constant
+   matches none of the others.
 2. Read each hit's assertion. Keep the test only when it asserts the old
    behaviour.
 3. Write one `**Rewrite licensed**` line per kept test in `## Test cases`,
@@ -131,4 +134,4 @@ the spec and name them.
    so a licence in Approvals alone is never read. The build cannot license its
    own rewrite.
 5. Say in `## Context` which patterns were searched. List none when none are
-   found. A test the search misses still stops the run.
+   found. A test the search misses still stops the run. A spec that leaves the search to the build ("the build re-runs the search", "if a test exists, the build stops") has not finished it: finish it before posting.

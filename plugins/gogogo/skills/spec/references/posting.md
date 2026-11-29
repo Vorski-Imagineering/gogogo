@@ -33,12 +33,22 @@ order, checking each step before starting the next:
    (*Before you write* § 0) at once: the issue starts here.
 1. **Save the current body to the scratchpad before anything else**, and
    check nobody changed the issue since it started:
-   `gh issue view <N> --repo <tracker.issues_repo> --json body,labels > <scratch>/issue-<N>-now.json`,
+   `gh issue view <N> --repo <tracker.issues_repo> --json body,labels,comments > <scratch>/issue-<N>-now.json`,
    then write its body, from that same read, to `<scratch>/issue-<N>-original.md`
    (`python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])' < <scratch>/issue-<N>-now.json > <scratch>/issue-<N>-original.md`).
-   Confirm the file is non-empty (unless the issue body is empty). Then
-   compare `body` and the set of label names with `issue-<N>-start.json`
-   (*Before you write* § 0). Comments and `updatedAt` are not compared.
+   Confirm the file is non-empty (unless the issue body is empty).
+   First list the comments added since the issue started: those in
+   `issue-<N>-now.json` whose `url` is not in `issue-<N>-start.json`'s
+   `comments` (a start snapshot with no `comments` counts every comment as
+   new). Any found, before the body is compared: post nothing and add no
+   label. Show each one (author, time, link, its first lines) and ask:
+   **post anyway** or **stop**. *Post anyway*: go on to the body comparison
+   below, and the reply names each comment. *Stop*, a decline, or no person to ask: stop this issue, say it
+   was commented on meanwhile, and name the draft's scratchpad path; in a run
+   of several, its final-report line is
+   *skipped: commented on meanwhile*.
+   Then compare `body` and the set of label names with `issue-<N>-start.json`
+   (*Before you write* § 0). `updatedAt` is not compared.
    - The same: go on to step 2.
    - Different: post nothing and add no label. Show the person what changed
      (a diff of the two bodies, and the labels added or removed), then ask:
@@ -210,10 +220,14 @@ order, checking each step before starting the next:
    `**Why <ref> must ship first:** <what needs it live in production>`,
    with `<ref>` written as on the `**Blocked by:**` line. Either wait is
    never a stop in `## Verification`, an Approvals row, or a step waiting
-   for a person's comment: a gate is for a person's judgement only. For each ref on the
+   for a person's comment: a gate is for a person's judgement only. When a ref
+   on the line is a tracking issue (one that stays open by design) and the
+   blocked work waits only for a merge, the ref is marked `(merged: #<pr>)`, or
+   `(merged: <branch>)` when no pull request exists yet, instead of left bare;
+   never both marks on one ref. For each ref on the
    spec's `**Blocked by:**` line in `## Context` (none: skip this step without
    a word), run `<tracker.tool> block <N> --by <ref>`, the ref without its
-   `(shipped)` mark (for `shared`,
+   mark, `(shipped)` or `(merged: …)` (for `shared`,
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tracker.py" block <N> --by <ref>`). It
    sets GitHub's "blocked by" link and reads it back from the blocker's side.
    Report each result. A non-zero exit is reported and does not withhold the
@@ -239,10 +253,11 @@ order, checking each step before starting the next:
    A spec that stops at a gate is still worth posting; it just is not ready
    until the gate is cleared.
 
-   Then take the start snapshot again (*Before you write* § 0): the body and
-   labels are now this run's own, so a later pass through Posting in this
+   Then take the start snapshot again (*Before you write* § 0): the body,
+   labels and comments are now this run's own, so a later pass through Posting in this
    run does not read them as someone else's change.
-9. **Move the card to the queue.** Only when step 8 applied the label, the
+9. **Move the card to the queue.** Only when step 8 applied the label (or rule 3 of
+   *Several issues in one run* skipped the issue as ready already), the
    profile has both `tracker.tool` and `tracker.queue`, and `tracker.queue` is
    one of the board's columns (`<tracker.tool> fields --check` lists them);
    otherwise skip this step without a word. In a run of several issues

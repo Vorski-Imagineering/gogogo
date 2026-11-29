@@ -408,6 +408,37 @@ class ShipWait(unittest.TestCase):
             self.assertIn(words, text)
 
 
+class MergedMark(unittest.TestCase):
+    """gogogo#348: a tracking issue is not a blocker once the merge the spec names is on the base."""
+
+    def test_rule_9_names_the_check(self):
+        text = (SKILL.parent / "references" / "blocked.md").read_text(encoding="utf-8")
+        rule = " ".join(text.split("\n9. **")[1].split())
+        for words in ("(merged:", "verify_merged.py", "--head", "counts as merged"):
+            self.assertIn(words, rule)
+
+
+    def test_dev_does_not_stop_a_row_rule_9_took(self):
+        """A taken row is not blocked again by dev's own readiness and merge-time reads."""
+        dev = SKILL.parent.parent / "dev"
+        for path in (dev / "SKILL.md", dev / "references" / "hand-back.md"):
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("(merged:", text, path.name)
+            self.assertIn("rule 9", text, path.name)
+
+
+class BlockedHandedBack(unittest.TestCase):
+    """gogogo#345: a row still blocked at the close is handed back, once."""
+
+    def test_a_row_still_blocked_is_handed_back_at_the_close(self):
+        text = (SKILL.parent / "references" / "blocked.md").read_text(encoding="utf-8")
+        numbers = [int(n) for n in re.findall(r"^(\d+)\. \*\*", text, re.M)]
+        self.assertEqual(numbers, list(range(1, 10)))
+        rule = " ".join(text.split("8. **")[1].split())
+        for words in ("Hand back a skip", "`blocked`", "run closed", "triage-only"):
+            self.assertIn(words, rule)
+
+
 class BoardOrder(unittest.TestCase):
     """gogogo#272: with no order given, the queue is taken top of the column first."""
 
@@ -425,6 +456,26 @@ class CloseReport(unittest.TestCase):
         close = section(SKILL.read_text(encoding="utf-8"), "9. Close the run")
         for words in ("related_repos", "list --issues-only --open-only --json", "RELATED  unreadable:", "/gogogo:status"):
             self.assertIn(words, close)
+
+
+class InProgressBlock(unittest.TestCase):
+    """gogogo#349: the close report lists in-progress cards whose code has merged, and only proposes."""
+
+    REF = SKILL.parent / "references" / "in-progress.md"
+
+    def test_reference_holds_the_block(self):
+        text = self.REF.read_text(encoding="utf-8")
+        for words in ("list --status", "--state merged", "Is someone building it already?", "IN PROGRESS",
+                      "propose: move to", "moves no card"):
+            self.assertIn(words, text)
+
+    def test_close_names_the_reference_once(self):
+        close = section(SKILL.read_text(encoding="utf-8"), "9. Close the run")
+        self.assertIn("references/in-progress.md", close)
+        for other in (SKILL.parent / "references").glob("*.md"):
+            if other != self.REF:
+                self.assertNotIn("in-progress.md", other.read_text(encoding="utf-8"), other.name)
+        self.assertLessEqual(len(SKILL.read_text(encoding="utf-8").splitlines()), 500)
 
 
 class ItemConflictSkip(unittest.TestCase):

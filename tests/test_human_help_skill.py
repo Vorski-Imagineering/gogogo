@@ -80,6 +80,22 @@ class AnswerButBlocked(unittest.TestCase):
         for name in ("blocked_by", "<!-- gogogo:human-help v=1 outcome="):
             self.assertIn(name, SKILL_MD)
 
+    def test_a_merged_mark_is_read(self):
+        # gogogo#348
+        step = " ".join(SKILL_MD.split("1. **An answer already given")[1].split("2. **Otherwise")[0].split())
+        for name in ("rule 9", "(merged:"):
+            self.assertIn(name, step)
+
+
+class Outcomes(unittest.TestCase):
+    def test_back_to_new_is_an_outcome(self):
+        outcomes = SKILL_MD.split("## Outcomes")[1].split("\n## ")[0]
+        marker = re.search(r"outcome=<([^>]*)>", outcomes)
+        self.assertIn("new", marker.group(1).split("|"))
+        item = " ".join(outcomes.split("- **Back to New**")[1].split("- **Re-spec.**")[0].split())
+        for name in ("--from needs_human", "New", "spec_lint.py", "label: withhold"):
+            self.assertIn(name, item)
+
 
 if __name__ == "__main__":
     unittest.main()

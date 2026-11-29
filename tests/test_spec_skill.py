@@ -166,6 +166,16 @@ class ChangedMeanwhile(unittest.TestCase):
         for text in ("issue-<N>-start.json", "issue-<N>-now.json", "keep", "replace"):
             self.assertIn(text, one)
 
+    def test_new_comments_stop_posting(self):
+        before = "\n".join(section(skill_text(), "## Before you write"))
+        self.assertIn("body,labels,comments", before)
+        posting = posting_lines()
+        steps = {int(m.group(1)): i for i, line in enumerate(posting) if (m := re.match(r"(\d+)\. ", line))}
+        one = " ".join(" ".join(posting[steps[1]:steps[2]]).split())
+        for text in ("post anyway", "comments added since"):
+            self.assertIn(text, one)
+        self.assertIn("commented on meanwhile", " ".join(several_lines()))
+
     def test_the_final_report_names_a_changed_issue(self):
         rules = "\n".join(several_lines())
         self.assertIn("changed by someone else meanwhile", rules)
@@ -229,6 +239,14 @@ class SeveralIssues(unittest.TestCase):
             self.assertIn(name, sub)
         for setting in re.findall(r"`(tracker\.[a-z_.]+)`", sub):
             self.assertIn(setting, pc.FIELDS, setting)
+
+    def test_a_ready_skip_still_moves_its_card(self):
+        sub = " ".join(" ".join(several_lines()).split())
+        rule3 = sub.split("3. ")[1].split(" 4. ")[0]
+        self.assertIn("Posting step 9", rule3)
+        self.assertIn("skipped: already ready", sub.split("7. ")[1])
+        step9 = " ".join(posting_lines()).split("9. **Move the card")[1][:400]
+        self.assertIn("ready already", " ".join(step9.split()))
 
     def test_choice_four_points_at_run_rule(self):
         sub = section(skill_text(), DECLINED, "### ")
@@ -303,6 +321,14 @@ class BeforeYouWrite(unittest.TestCase):
         trace = recon.split("## Trace each requirement")[1].split("\n## ")[0]
         for word in ("Not asked for:", "Approvals row"):
             self.assertIn(word, trace)
+
+    def test_the_reversal_search_names_constants_and_is_not_left_to_the_build(self):
+        recon = (SKILL.parent / "references" / "recon.md").read_text(encoding="utf-8")
+        reversed_ = recon.split("## Tests a Design reverses")[1].split("\n## ")[0]
+        step1 = reversed_.split("\n1. ")[1].split("\n2. ")[0]
+        step5 = reversed_.split("\n5. ")[1]
+        self.assertIn("constant", step1)
+        self.assertIn("the build re-runs the search", step5)
 
     def test_building_section_directly_before_before_you_write(self):
         lines = skill_text().splitlines()
@@ -480,6 +506,16 @@ class ShipWait(unittest.TestCase):
         sentence = " ".join(skill_text().split("A chain across issues", 1)[1].split("Posting sets", 1)[0].split())
         self.assertIn("(shipped)", sentence)
         self.assertIn("`references/posting.md` step 7", sentence)
+
+
+class MergedMark(unittest.TestCase):
+    """gogogo#348: a tracking-issue ref waiting only for a merge is marked, and the mark comes off for block."""
+
+    def test_step_7_marks_and_strips(self):
+        step = " ".join(POSTING.read_text(encoding="utf-8").split("\n7. **", 1)[1].split("\n8. **", 1)[0].split())
+        self.assertIn("(merged:", step)
+        self.assertIn("never both marks", step)
+        self.assertIn("without its mark", step)
 
 
 class ItemConflicts(unittest.TestCase):
