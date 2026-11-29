@@ -16,8 +16,10 @@ repo and never committed. It adds no setting; it is always on.
   `push`, `ci` and `merge` (§6), and `card_move` (§7). `mark --issue <n> --event
   merged|stopped|skipped` after each outcome (§8) and `close` at §9.
 - **`/gogogo:dev` run alone.** `start --kind dev` first, then the same steps
-  for its one issue, `mark` for its outcome after the hand-back (§8), and then
-  `close`, so `/gogogo:status` stops showing it as running.
+  for its one issue, `mark` for its outcome after the hand-back (§8) (`merged`
+  when it merged, `stopped` when it did not, whoever has the card now), and
+  `close` on every exit, a stop at triage included, so `/gogogo:status` stops
+  showing it as running.
 - **A test run or a gate.** `suite_full` and `suite_focused` go through `wrap`,
   which times the command and returns its exit status:
   `run_log.py wrap --run <id> --phase suite_full --issue <n> --scope full -- <command>`.
