@@ -28,6 +28,8 @@ and no further. Take the first case that fits:
     a B the merge is the step that cannot begin, so it is checked right
     before merging, and this case applies instead of the merge, with the
     report's first line ending `taken once <B> ships`.
+  A B the spec marks `(merged: …)` does not block when `/gogogo:auto-dev`'s
+  `references/blocked.md` rule 9 finds that merge on the base.
 
   B closed as `NOT_PLANNED` or `DUPLICATE` (state `dropped`): take "stopped
   for a person" with `reason=decision`, naming B and how it closed. Otherwise

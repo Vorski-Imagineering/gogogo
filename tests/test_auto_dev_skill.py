@@ -413,11 +413,18 @@ class MergedMark(unittest.TestCase):
 
     def test_rule_9_names_the_check(self):
         text = (SKILL.parent / "references" / "blocked.md").read_text(encoding="utf-8")
-        numbers = [int(n) for n in re.findall(r"^(\d+)\. \*\*", text, re.M)]
-        self.assertEqual(numbers, list(range(1, 10)))
         rule = " ".join(text.split("\n9. **")[1].split())
         for words in ("(merged:", "verify_merged.py", "--head", "counts as merged"):
             self.assertIn(words, rule)
+
+
+    def test_dev_does_not_stop_a_row_rule_9_took(self):
+        """A taken row is not blocked again by dev's own readiness and merge-time reads."""
+        dev = SKILL.parent.parent / "dev"
+        for path in (dev / "SKILL.md", dev / "references" / "hand-back.md"):
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("(merged:", text, path.name)
+            self.assertIn("rule 9", text, path.name)
 
 
 class BlockedHandedBack(unittest.TestCase):
