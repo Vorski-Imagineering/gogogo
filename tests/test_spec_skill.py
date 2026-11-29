@@ -312,6 +312,14 @@ class BeforeYouWrite(unittest.TestCase):
         for word in ("Not asked for:", "Approvals row"):
             self.assertIn(word, trace)
 
+    def test_the_reversal_search_names_constants_and_is_not_left_to_the_build(self):
+        recon = (SKILL.parent / "references" / "recon.md").read_text(encoding="utf-8")
+        reversed_ = recon.split("## Tests a Design reverses")[1].split("\n## ")[0]
+        step1 = reversed_.split("\n1. ")[1].split("\n2. ")[0]
+        step5 = reversed_.split("\n5. ")[1]
+        self.assertIn("constant", step1)
+        self.assertIn("the build re-runs the search", step5)
+
     def test_building_section_directly_before_before_you_write(self):
         lines = skill_text().splitlines()
         heads = [i for i, line in enumerate(lines) if line.startswith(BUILDING)]
