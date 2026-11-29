@@ -40,7 +40,9 @@ Any `warning:` line the check printed goes, verbatim, at the top of your report 
    environment must never be one `git add` away from a commit. Never edit
    `.gitignore` yourself. The walk id is
    `$(date -u +%Y%m%d-%H%M)-$(openssl rand -hex 2)`. A folder the person names
-   holds walks the same way, `<that folder>/<walk id>/`, and is committed only
+   holds walks the same way, `<that folder>/<walk id>/`. Before creating a walk
+   there, scan the named folder for a `<walk id>/log.md` with no `Closed:` line and
+   offer each as *Resume* does. That folder is committed only
    when they say so, and then only that walk's files:
    `git -C <that folder> add -- <walk id>`, then
    `git -C <that folder> commit -m "<message>" -- <walk id>`.

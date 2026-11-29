@@ -53,5 +53,14 @@ class CloseTheRound(unittest.TestCase):
         self.assertIn("tracker.public", text)
 
 
+class NamedFolderIsScanned(unittest.TestCase):
+    """The person's own folder is scanned for an unclosed walk at the start, not only inside the continue question."""
+
+    def test_start_scans_a_named_folder_before_a_new_walk(self):
+        body = SKILL.read_text(encoding="utf-8")
+        start = body.split("\n## Start", 1)[1].split("\n## ", 1)[0]
+        self.assertRegex(" ".join(start.split()), r"scan the (?:named|typed) folder.*?Closed:")
+
+
 if __name__ == "__main__":
     unittest.main()
