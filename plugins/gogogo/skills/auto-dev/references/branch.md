@@ -37,12 +37,13 @@ For `worktree`, `git fetch origin` replaces the first line.
 `issue_work.py` (after `git fetch origin`, which the pull does) says whether
 the issue already has work:
 
-- Exit 0: take the card and branch, below.
-- Exit 1 with a stderr line `the issue body names <b> to continue, which is
-  not a candidate` or `the issue body names more than one branch to continue
-  (...)`: **skip** the issue, however many `candidate:` lines there are, with
-  the reason `earlier work: <that stderr line>; <each line, joined by "; ">`,
-  and leave its card where it is. The body chose a branch the run cannot take.
+- A stderr line `the issue body names <b> to continue, which is not a
+  candidate` or `the issue body names more than one branch to continue
+  (...)`, at exit 0 or 1: **skip** the issue, however many `candidate:` lines
+  there are, with the reason `earlier work: ` then that stderr line and each
+  stdout line, joined by "; ", and leave its card where it is. The body chose
+  a branch the run cannot take.
+- Otherwise, exit 0: take the card and branch, below.
 - Otherwise, exactly one `candidate:` line and no `fork PR` line: take the card, below,
   then **continue on it**, without asking. Check it out (`git switch <branch>`,
   or `git switch --track origin/<branch>` when it is only on `origin`; for

@@ -308,7 +308,9 @@ class NamedBranch(unittest.TestCase):
     def test_the_skip_comes_before_the_one_candidate_rule(self):
         skip = self.step.index("not a candidate` or")
         one = self.step.index("exactly one `candidate:` line and no `fork PR` line")
+        fresh = self.step.index("exit 0: take the card and branch")
         self.assertLess(skip, one)
+        self.assertLess(skip, fresh)
 
 
 class WorktreeSweep(unittest.TestCase):

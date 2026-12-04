@@ -72,8 +72,9 @@ it instead, updated with `git merge origin/<base>` (never a rebase or a force
 push), and reuse its pull request. `/gogogo:dev` asks first; `/gogogo:auto-dev`
 continues without asking. With two or more, it continues on the one a
 `**Continue on:**` line in the issue body names, and otherwise skips the
-issue; it also skips one whose body names a branch it cannot take, and one
-with a pull request from a fork.
+issue. Whatever the number of candidates, it skips an issue whose body names
+a branch that is not a candidate, or names more than one, and one with a pull
+request from a fork.
 
 **The name carries the issue number**: `fix/<n>-<slug>`, for a bug or a
 feature alike. The number is what ties the branch back to the tracker:
