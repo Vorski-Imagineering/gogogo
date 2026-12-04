@@ -69,20 +69,50 @@ that the change did not get there by weakening a test. In order:
    loosened).
 4. Run `test_guard.py verify <body file> <answers file> --base origin/<base>`.
    On exit 2, give the reader the errors and have it answer again.
-5. Exit 1: first, when the reader can quote a line of the spec's Design or
+5. Exit 1: at the first exit 1, save `git diff origin/<base> -- <the test files the list names>` to `<scratch>/tests-first-<n>.diff`. Then, first, when the reader can quote a line of the spec's Design or
    Test cases that, in its own words, takes away or replaces the test of an
-   item the guard refused, the issue stops for a person at once (§8), with the
+   item the guard refused, the issue stops for a person at once (§8, after step 7 when it applies), with the
    stop marker's reason `tests` and a Needs-you line naming each such item and
    quoting that line; nothing is restored, for that item or any other.
    Otherwise, for each `NOT LICENSED` item, restore what the test guarded (put
    back the base version of that hunk, or the deleted file) and make the change
    pass with it. Then run the lanes and steps 1 to 4 again. Up to three
    attempts, each naming a hypothesis different from the last. After the
-   third, the issue stops for a person (§8), with the stop marker's reason
+   third, the issue stops for a person (§8, after step 7 when it applies), with the stop marker's reason
    `tests` and each unlicensed item named in §7. Never carry on past a
    `NOT LICENSED` item, and never record an `end=` the template does not list.
 6. Run steps 1 to 4 again after any later step of this section that changed a
    test file.
+7. **A fresh decider, at `tech-lead` or `product-owner`.** When the profile's
+   `independence` is `tech-lead` or `product-owner`, a step 5 stop for
+   reason `tests` is first put to a decider, once in a run of the issue. The
+   decider is a subagent that has not seen how the change was made, started
+   with the `Agent` tool like the spec check's reader (in an auto-dev run,
+   waited on as `/gogogo:auto-dev`'s *Claude-specific* says). Give it only
+   the issue body, the first `list` output, the reader's answers, the first
+   `verify` output, and the stop's evidence: the quoted spec line, or each
+   attempt's hypothesis and why the change could not pass with the test
+   restored. It writes one line per `NOT LICENSED` item,
+   `H<k><TAB>license<TAB><path::name>: <what it asserts after>` or
+   `H<k><TAB>refuse<TAB><reason>`. It licenses only when the spec's Design or
+   Test cases needs what the test asserted to change, and refuses when the
+   spec says to keep that test, or the test guards something the spec does
+   not change.
+   - Any item refused or missing: the stop goes ahead as step 5 says, and
+     the Needs-you names each item with the decider's answer.
+   - Every item licensed: add to the body file, under `## Test cases`, one
+     line per item:
+     `**Rewrite licensed** (decided in the build by a fresh agent, <YYYY-MM-DD>): rewrite <path::name in backticks>: <what it asserts after>.`
+     Under `## Approvals`, add a *Decided without asking* bullet naming the
+     items, the decider's reasons, and that the agent which made the change
+     did not decide. Run `spec_lint.py` on the body file; a failure stops as
+     step 5 says, posting nothing. Otherwise post it
+     (`gh issue edit <n> --repo <tracker.issues_repo> --body-file <body file>`)
+     and re-read it. Put back the version of each licensed hunk that the
+     first `list` read (saved at the first exit 1 as
+     `<scratch>/tests-first-<n>.diff`), run the lanes, then steps 1 to 4
+     again. A `NOT LICENSED` item left after that stops as step 5 says, with
+     no second decider.
 
 **The real thing, on real data.** Drive the path the issue describes in the
 pre-merge environment and confirm the reported behaviour is gone. Hard-reload

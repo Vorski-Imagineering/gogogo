@@ -86,6 +86,33 @@ class WholeIssue(unittest.TestCase):
             self.assertIn(name, self.read)
 
 
+class FreshDecider(unittest.TestCase):
+    """At tech-lead or product-owner a tests stop is first put to a fresh agent (gogogo#372)."""
+
+    def step(self, k):
+        return re.search(rf"^{k}\. .*?(?=^\d+\. |^\*\*The real thing)", moved(DEV_VERIFY), re.S | re.M).group(0)
+
+    def test_step_7_gates_on_the_level_and_lints_what_it_posts(self):
+        step7 = self.step(7)
+        for name in ("independence", "tech-lead", "product-owner", "Agent", "spec_lint.py", "gh issue edit"):
+            self.assertIn(name, step7)
+
+    def test_the_licence_line_is_one_the_guard_reads(self):
+        sys.path.insert(0, str(SKILLS.parent / "scripts"))
+        import test_guard
+        template = re.search(r"`(\*\*Rewrite licensed\*\*[^`]*)`", " ".join(self.step(7).split())).group(1)
+        line = (template.replace("<YYYY-MM-DD>", "2026-12-04")
+                .replace("<path::name in backticks>", "`tests/test_x.py::test_y`")
+                .replace("<what it asserts after>", "the new message"))
+        body = f"## Test cases\n\n{line}\n"
+        self.assertEqual(test_guard.licences(body), ["tests/test_x.py::test_y"])
+
+    def test_step_5_stops_after_the_decider_and_saves_the_first_hunks(self):
+        step5 = " ".join(self.step(5).split())
+        self.assertEqual(step5.count("after step 7 when it applies"), 2)
+        self.assertIn("tests-first-", step5)
+
+
 class ExitStatus(unittest.TestCase):
     def setUp(self):
         self.dev = DEV.read_text(encoding="utf-8")
