@@ -389,7 +389,7 @@ no credentials, so call it the same way in every repo. The events:
 - `issue_started`: `{"event": "issue_started", "issue": <n>, "title": "<title>"}`;
 - `issue_merged`, after the issue's merge is verified: `{"event": "issue_merged", "issue": <n>, "title": "<title>", "sha": "<short sha>", "column": "<the column the card moved to>"}`;
 - `needs_you`, for an issue taken and then stopped, never for a triage skip (its skip event says it): `{"event": "needs_you", "issue": <n>, "title": "<title>", "reason": "<the Needs-you line>", "column": "<tracker.columns.needs_human>"}`;
-- `run_closed`, from §9 only: `{"event": "run_closed", "merged": <a>, "need_you": <b>, "skipped": <c>}`, where `<b>` counts issues taken and stopped, and `<c>` the triage skips, §3's skips and `references/blocked.md` rule 8's hand-backs, each issue once.
+- `run_closed`, from §9 only: `{"event": "run_closed", "merged": <a>, "need_you": <b>, "skipped": <c>}`, where `<b>` counts issues taken and stopped, and `<c>` the triage skips and §3's skips, each issue once.
 
 In each event a value in quotes is text, and a bare one (`<n>`, `<k>`, `<a>`, `<b>`, `<c>`) is a whole number: a count, never a list.
 

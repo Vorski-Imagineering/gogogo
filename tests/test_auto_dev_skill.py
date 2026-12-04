@@ -443,6 +443,10 @@ class BlockedHandedBack(unittest.TestCase):
     def test_the_skip_reasons_have_no_blocked_row(self):
         self.assertNotRegex(SKILL.read_text(encoding="utf-8"), r"(?m)^\s*\| `blocked` \|")
 
+    def test_run_closed_does_not_count_parked_rows(self):
+        closed = SKILL.read_text(encoding="utf-8").split('"event": "run_closed"')[1].split("\n")[0]
+        self.assertNotIn("rule 8", closed)
+
 
 class BoardOrder(unittest.TestCase):
     """gogogo#272: with no order given, the queue is taken top of the column first."""
