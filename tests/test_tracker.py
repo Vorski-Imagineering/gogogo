@@ -210,9 +210,15 @@ class MoveAfterAFailedWriteTests(unittest.TestCase):
         self.assertIsInstance(code, board.BoardError)
         self.assertIn("504", str(code))
         argv = ["tracker.py", "move", "7", "--to", "In review"]
+
+        def graphql(query, **variables):
+            raise board.BoardError(self.ERROR)
+
         with mock.patch.object(sys, "argv", argv), mock.patch.object(board, "configure"), \
-             mock.patch.object(board, "move_card", side_effect=board.BoardError(self.ERROR)), \
-             redirect_stderr(io.StringIO()):
+             mock.patch.object(board, "board_meta", return_value=self.META), \
+             mock.patch.object(board, "issue_card",
+                               return_value={"issue": {}, "card": self.card("Dev Priority")}), \
+             mock.patch.object(board, "graphql", side_effect=graphql), redirect_stderr(io.StringIO()):
             self.assertEqual(board.main(), 2)
 
     def test_a_write_error_with_no_card_read_again_fails(self):
@@ -254,6 +260,13 @@ class MoveAfterAFailedWriteTests(unittest.TestCase):
     def test_an_add_that_raised_and_did_not_land_writes_no_column(self):
         code, sent, _, _ = self._move([None, None], add_missing=True)
         self.assertIsInstance(code, board.BoardError)
+        self.assertIn("504", str(code))
+        self.assertNotIn(board.SET_FIELD_MUTATION, sent)
+
+    def test_an_add_that_raised_and_a_board_that_cannot_be_read_says_it_may_have_landed(self):
+        code, sent, _, _ = self._move([None, board.BoardError("gh: HTTP 502")], add_missing=True)
+        self.assertIsInstance(code, board.BoardError)
+        self.assertIn("may or may not", str(code))
         self.assertIn("504", str(code))
         self.assertNotIn(board.SET_FIELD_MUTATION, sent)
 

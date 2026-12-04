@@ -1147,7 +1147,11 @@ def move_card(number: int, repo: str, to: str, *, add_missing: bool = False,
             )["addProjectV2ItemById"]["item"]["id"]
             print(f"added #{number} to the board")
         except BoardError as error:
-            added = issue_card(number, repo)["card"]
+            try:
+                added = issue_card(number, repo)["card"]
+            except BoardError as second:
+                raise BoardError(f"the add failed ({error}) and the board could not be read again "
+                                 f"({second}); the card may or may not have been added") from second
             if not added:
                 raise
             item_id = added["id"]
