@@ -53,7 +53,12 @@ the issue already has work:
   branch continued and its PR. A conflict you cannot resolve: hand the card
   back to `tracker.columns.needs_human` as `/gogogo:dev` §8 says, stop
   reason `gate`, the Needs-you line naming the conflicting files.
-- Two or more `candidate:` lines, or any `fork PR` line: **skip** the issue
+- Two or more `candidate:` lines, exactly one of them ending
+  `, named by the issue body`, and no `fork PR` line: take that one as the
+  one-candidate case above, and continue on it. The run report and the
+  issue's report name it as the branch the body names, and each other
+  candidate, with its open PR when it has one, as left as it is.
+- Otherwise, two or more `candidate:` lines, or any `fork PR` line: **skip** the issue
   with the reason `earlier work: <each line, joined by "; ">`, and leave its
   card where it is. Never build a competing version of a contributor's PR.
 - A `PR #<m> mentions #<n> but does not claim it` line on stderr goes into the

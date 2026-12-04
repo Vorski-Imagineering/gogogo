@@ -98,7 +98,10 @@ comment, using `/gogogo:spec`'s rules:
 - an Approvals row: date, the Needs-you question, the answer chosen, what it
   was picked over. A folded comment's row cites its link;
 - a *Decided without asking* line for a decision the skill took itself, with
-  its reason.
+  its reason;
+- a `**Continue on:** <branch in backticks>` line, at the start of a line in
+  `## Context`, when the answer settles which earlier branch to continue
+  (`issue_work.py` reads it; only one such line in the body).
 
 Read the body, add the row, and write it back with `gh issue edit <n> --repo
 <tracker.issues_repo> --body-file <file>`. Lint the body before any requeue
