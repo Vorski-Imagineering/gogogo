@@ -154,7 +154,7 @@ def table_rows(lines):
             if rows:
                 break
             continue
-        cells = [c.strip() for c in text.strip("|").split("|")]
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", text.strip("|"))]
         if all(re.fullmatch(r":?-{2,}:?", c) for c in cells):
             continue
         rows.append(cells)

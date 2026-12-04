@@ -412,6 +412,10 @@ class OtherChecks(unittest.TestCase):
         body = GOOD.replace(self.ROW, "| 2026-09-30 | How is it seeded? | A data migration seeds it | — |")
         self.assertTrue(self.apply_warned(body))
 
+    def test_an_escaped_pipe_does_not_hide_the_chosen_cell(self):
+        body = GOOD.replace(self.ROW, "| 2026-09-30 | Approve matching `a\\|b`? | A migration adds the column | — |")
+        self.assertTrue(self.apply_warned(body))
+
     def test_a_looser_denial_still_warns(self):
         body = GOOD.replace(self.ROW, "| 2026-09-30 | What runs? | the script does not run migrations | — |")
         self.assertTrue(self.apply_warned(body))
