@@ -163,6 +163,157 @@ class MoveReadBackTests(unittest.TestCase):
         wrote.assert_not_called()
 
 
+class MoveAfterAFailedWriteTests(unittest.TestCase):
+    """A write that raised still counts when the board, read again, shows the target (#370)."""
+    META = MoveReadBackTests.META
+    ERROR = "gh api graphql failed: gh: HTTP 504"
+
+    @staticmethod
+    def card(status):
+        return {"id": "ITEM_7", "isArchived": False, "project": {"number": 2},
+                "fieldValueByName": {"name": status} if status else None}
+
+    def _move(self, reads, *, add_missing=False):
+        """move #7 to In review; the column write raises; `issue_card` answers `reads` in turn."""
+        sent = []
+
+        def graphql(query, **variables):
+            sent.append(query)
+            if query in (board.SET_FIELD_MUTATION, board.ADD_ITEM_MUTATION):
+                raise board.BoardError(self.ERROR)
+            return {"repository": {"issue": {"id": "I_7"}}}
+
+        def found(r):
+            if isinstance(r, Exception):
+                return r
+            return {"issue": {}, "card": r}
+
+        args = Namespace(issue=7, to="In review", repo=board.DEFAULT_REPO, add_missing=add_missing)
+        out = io.StringIO()
+        with mock.patch.object(board, "board_meta", return_value=self.META), \
+             mock.patch.object(board, "issue_card", side_effect=[found(r) for r in reads]) as read, \
+             mock.patch.object(board, "graphql", side_effect=graphql), redirect_stdout(out):
+            try:
+                code = board.cmd_move(args)
+            except board.BoardError as exc:
+                code = exc
+        return code, sent, read, out.getvalue()
+
+    def test_a_write_error_after_which_the_card_is_in_the_target_counts_as_moved(self):
+        code, sent, _, out = self._move([self.card("Dev Priority"), self.card("In review")])
+        self.assertEqual(code, 0)
+        self.assertEqual(out, f"#7: Dev Priority -> In review (confirmed by reading the board again after: {self.ERROR})\n")
+        self.assertEqual(sent.count(board.SET_FIELD_MUTATION), 1)
+
+    def test_a_write_error_with_the_card_still_in_its_old_column_fails(self):
+        code, _, _, _ = self._move([self.card("Dev Priority"), self.card("Dev Priority")])
+        self.assertIsInstance(code, board.BoardError)
+        self.assertIn("504", str(code))
+        argv = ["tracker.py", "move", "7", "--to", "In review"]
+
+        def graphql(query, **variables):
+            raise board.BoardError(self.ERROR)
+
+        with mock.patch.object(sys, "argv", argv), mock.patch.object(board, "configure"), \
+             mock.patch.object(board, "board_meta", return_value=self.META), \
+             mock.patch.object(board, "issue_card",
+                               return_value={"issue": {}, "card": self.card("Dev Priority")}), \
+             mock.patch.object(board, "graphql", side_effect=graphql), redirect_stderr(io.StringIO()):
+            self.assertEqual(board.main(), 2)
+
+    def test_a_write_error_with_no_card_read_again_fails(self):
+        code, _, _, _ = self._move([self.card("Dev Priority"), None])
+        self.assertIsInstance(code, board.BoardError)
+
+    def test_a_board_that_cannot_be_read_twice_after_the_error_fails_and_says_so(self):
+        unread = board.BoardError("gh: HTTP 502")
+        code, _, read, _ = self._move([self.card("Dev Priority"), unread, unread])
+        self.assertIsInstance(code, board.BoardError)
+        self.assertEqual(str(code), f"the write failed ({self.ERROR}) and the board could not be read again "
+                                    "(gh: HTTP 502); the card may or may not have moved")
+        self.assertEqual(read.call_count, 3)
+
+    def test_the_second_read_after_the_error_is_used(self):
+        code, _, _, _ = self._move([self.card("Dev Priority"), board.BoardError("gh: HTTP 502"),
+                                    self.card("In review")])
+        self.assertEqual(code, 0)
+
+    def test_an_add_that_raised_but_landed_goes_on_with_the_card_found(self):
+        sent = []
+
+        def graphql(query, **variables):
+            sent.append((query, variables))
+            if query == board.ADD_ITEM_MUTATION:
+                raise board.BoardError(self.ERROR)
+            return {"repository": {"issue": {"id": "I_7"}}}
+
+        reads = [{"issue": {}, "card": None}, {"issue": {}, "card": self.card(None)},
+                 {"issue": {}, "card": self.card("In review")}]
+        args = Namespace(issue=7, to="In review", repo=board.DEFAULT_REPO, add_missing=True)
+        with mock.patch.object(board, "board_meta", return_value=self.META), \
+             mock.patch.object(board, "issue_card", side_effect=reads), \
+             mock.patch.object(board, "graphql", side_effect=graphql), redirect_stdout(io.StringIO()) as out:
+            code = board.cmd_move(args)
+        self.assertEqual(code, 0)
+        self.assertIn(f"added #7 to the board (confirmed by reading the board again after: {self.ERROR})\n",
+                      out.getvalue())
+        self.assertTrue(out.getvalue().startswith("added #7"))
+        writes = [v for q, v in sent if q == board.SET_FIELD_MUTATION]
+        self.assertEqual([w["item"] for w in writes], ["ITEM_7"])
+
+    def test_an_add_that_raised_and_did_not_land_writes_no_column(self):
+        code, sent, _, _ = self._move([None, None], add_missing=True)
+        self.assertIsInstance(code, board.BoardError)
+        self.assertIn("504", str(code))
+        self.assertNotIn(board.SET_FIELD_MUTATION, sent)
+
+    def test_an_add_that_succeeds_writes_the_column_on_the_new_card(self):
+        sent = []
+
+        def graphql(query, **variables):
+            sent.append((query, variables))
+            if query == board.ADD_ITEM_MUTATION:
+                return {"addProjectV2ItemById": {"item": {"id": "ITEM_new"}}}
+            return {"repository": {"issue": {"id": "I_7"}}}
+
+        reads = [{"issue": {}, "card": None}, {"issue": {}, "card": self.card("In review")}]
+        args = Namespace(issue=7, to="In review", repo=board.DEFAULT_REPO, add_missing=True)
+        out = io.StringIO()
+        with mock.patch.object(board, "board_meta", return_value=self.META), \
+             mock.patch.object(board, "issue_card", side_effect=reads), \
+             mock.patch.object(board, "graphql", side_effect=graphql), redirect_stdout(out):
+            self.assertEqual(board.cmd_move(args), 0)
+        self.assertEqual([v["item"] for q, v in sent if q == board.SET_FIELD_MUTATION], ["ITEM_new"])
+        self.assertIn("added #7 to the board\n", out.getvalue())
+
+    def test_no_card_read_again_never_matches_any_column_name(self):
+        meta = dict(self.META, options=dict(self.META["options"], XXXX="xxx"))
+        args = Namespace(issue=7, to="XXXX", repo=board.DEFAULT_REPO, add_missing=False)
+
+        def graphql(query, **variables):
+            raise board.BoardError(self.ERROR)
+
+        with mock.patch.object(board, "board_meta", return_value=meta), \
+             mock.patch.object(board, "issue_card", side_effect=[{"issue": {}, "card": self.card("Dev Priority")},
+                                                                 {"issue": {}, "card": None}]), \
+             mock.patch.object(board, "graphql", side_effect=graphql), redirect_stdout(io.StringIO()):
+            with self.assertRaises(board.BoardError):
+                board.cmd_move(args)
+
+    def test_an_add_that_raised_and_a_board_that_cannot_be_read_says_it_may_have_landed(self):
+        code, sent, _, _ = self._move([None, board.BoardError("gh: HTTP 502")], add_missing=True)
+        self.assertIsInstance(code, board.BoardError)
+        self.assertIn("may or may not", str(code))
+        self.assertIn("504", str(code))
+        self.assertNotIn(board.SET_FIELD_MUTATION, sent)
+
+    def test_the_contract_move_row_says_a_failed_write_can_still_count(self):
+        text = (Path(__file__).resolve().parents[1] / "plugins" / "gogogo" / "references"
+                / "tracker-contract.md").read_text(encoding="utf-8")
+        row = next(line for line in text.splitlines() if line.startswith("| `move "))
+        self.assertIn("also after a write that failed", row)
+
+
 class NeedsHumanGuardTests(unittest.TestCase):
     """A move to the needs-a-person column needs the issue's newest comment to say why (#84)."""
     META = dict(MoveReadBackTests.META,
