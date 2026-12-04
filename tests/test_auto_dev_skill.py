@@ -428,15 +428,24 @@ class MergedMark(unittest.TestCase):
 
 
 class BlockedHandedBack(unittest.TestCase):
-    """gogogo#345: a row still blocked at the close is handed back, once."""
+    """gogogo#345, #373: a row still blocked at the close is parked, never handed back."""
 
     def test_a_row_still_blocked_is_handed_back_at_the_close(self):
         text = (SKILL.parent / "references" / "blocked.md").read_text(encoding="utf-8")
         numbers = [int(n) for n in re.findall(r"^(\d+)\. \*\*", text, re.M)]
         self.assertEqual(numbers, list(range(1, 10)))
-        rule = " ".join(text.split("8. **")[1].split())
-        for words in ("Hand back a skip", "`blocked`", "run closed", "triage-only"):
+        rule = " ".join(text.split("8. **")[1].split("\n9. **")[0].split())
+        for words in ("backlog", '--from "<tracker.queue>"', "ready label", "/gogogo:spec <n>", "run closed",
+                      "triage-only"):
             self.assertIn(words, rule)
+        self.assertNotIn("Hand back a skip", rule)
+
+    def test_the_skip_reasons_have_no_blocked_row(self):
+        self.assertNotRegex(SKILL.read_text(encoding="utf-8"), r"(?m)^\s*\| `blocked` \|")
+
+    def test_run_closed_does_not_count_parked_rows(self):
+        closed = SKILL.read_text(encoding="utf-8").split('"event": "run_closed"')[1].split("\n")[0]
+        self.assertNotIn("rule 8", closed)
 
 
 class BoardOrder(unittest.TestCase):

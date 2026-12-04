@@ -49,7 +49,7 @@ CASES = {
     "roadmap-shared-checkout", "roadmap-milestones-ask-first",
     "status-sweep-lists-only", "status-shows-independence", "status-related-repos", "auto-dev-close-lists-related",
     "wrap-up-asks-before-removing", "wrap-up-reviews-memories",
-    "dev-suspected-fault", "dev-takes-card-at-start", "auto-dev-fault-in-close-report", "auto-dev-stale-plugin-reported", "auto-dev-hands-back-blocked", "human-help-third-attempt-asks", "spec-ready-skip-moves-card", "human-help-back-to-new", "spec-search-not-left-to-build", "spec-new-comment-stops-posting",
+    "dev-suspected-fault", "dev-takes-card-at-start", "auto-dev-fault-in-close-report", "auto-dev-stale-plugin-reported", "auto-dev-parks-blocked-at-close", "human-help-parks-blocked-skip", "human-help-third-attempt-asks", "spec-ready-skip-moves-card", "human-help-back-to-new", "spec-search-not-left-to-build", "spec-new-comment-stops-posting",
     "wrap-up-fault-goes-upstream",
     "setup-connected-message", "setup-leaves-out-plugin-steps",
     "setup-machine-has-bot",
