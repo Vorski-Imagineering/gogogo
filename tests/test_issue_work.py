@@ -40,9 +40,10 @@ print(json.dumps(answer))
 """
 
 
-def timeline(prs=(), comments=()):
+def timeline(prs=(), comments=(), body=None):
     nodes = [{"source": p} for p in prs]
     return {"data": {"repository": {"issue": {
+        "body": body,
         "timelineItems": {"nodes": nodes},
         "comments": {"nodes": [{"body": c} for c in comments]}}}}}
 
@@ -121,6 +122,64 @@ class IssueWork(Repos):
         self.assertEqual(code, 1)
         self.assertEqual(sorted(l.split(" (")[0] for l in lines),
                          ["candidate: fix/387-a", "candidate: fix/387-b"])
+
+    def test_the_branch_the_body_names_is_marked(self):
+        self.branch_with("fix/387-a", 1)
+        self.branch_with("fix/387-b", 1)
+        body = "## Context\n\nSome text.\n**Continue on:** `fix/387-b`\n"
+        code, lines = self.work(387, {"graphql": timeline(body=body)})
+        self.assertEqual(code, 1)
+        marked = [l for l in lines if l.endswith(", named by the issue body")]
+        self.assertEqual([l.split(" (")[0] for l in marked], ["candidate: fix/387-b"], lines)
+        self.assertEqual(len(lines), 2, lines)
+
+    def test_a_named_branch_that_is_not_a_candidate_marks_nothing(self):
+        self.branch_with("fix/387-a", 1)
+        self.branch_with("fix/387-b", 1)
+        code, lines = self.work(387, {"graphql": timeline(body="**Continue on:** `fix/387-c`\n")})
+        self.assertEqual(code, 1)
+        self.assertFalse([l for l in lines if "named by the issue body" in l], lines)
+        self.assertIn("the issue body names fix/387-c to continue, which is not a candidate", self.stderr.splitlines())
+
+    def test_two_named_branches_mark_none(self):
+        self.branch_with("fix/387-a", 1)
+        self.branch_with("fix/387-b", 1)
+        body = "**Continue on:** `fix/387-a`\ntext\n**Continue on:** `fix/387-b`\n"
+        code, lines = self.work(387, {"graphql": timeline(body=body)})
+        self.assertEqual(code, 1)
+        self.assertFalse([l for l in lines if "named by the issue body" in l], lines)
+        self.assertIn("the issue body names more than one branch to continue (fix/387-a, fix/387-b): "
+                      "none is taken as named", self.stderr.splitlines())
+
+    def test_a_quoted_or_mid_sentence_mark_is_not_read(self):
+        self.branch_with("fix/387-a", 1)
+        self.branch_with("fix/387-b", 1)
+        body = ("> **Continue on:** `fix/387-b`\n"
+                "The line form is **Continue on:** `fix/387-b` in Context.\n")
+        code, lines = self.work(387, {"graphql": timeline(body=body)})
+        self.assertEqual(code, 1)
+        self.assertFalse([l for l in lines if "named by the issue body" in l], lines)
+
+    def test_the_query_reads_the_issues_own_body(self):
+        self.work(46, {"graphql": timeline()})
+        query = next(v for f, v in zip(self.calls()[0][2::2], self.calls()[0][3::2])
+                     if f == "-f" and v.startswith("query="))
+        own = query.split("issue(number:$number){", 1)[1].split("timelineItems", 1)[0]
+        self.assertRegex(own, r"\bbody\b")
+
+    def test_the_named_mark_goes_after_the_pr_and_stop_suffixes(self):
+        self.remote_only("fix/387-b", 1)
+        self.branch_with("fix/387-a", 1)
+        comment = ("**Needs you:** see https://github.com/o/code/tree/fix/387-b\n"
+                   "<!-- gogogo:stop v=1 reason=review -->")
+        body = "**Continue on:** `fix/387-b`\n"
+        code, lines = self.work(387, {"graphql": timeline([pr(90, "fix/387-b", body="Refs #387")],
+                                                          comments=[comment], body=body)})
+        self.assertEqual(code, 1)
+        named = [l for l in lines if l.startswith("candidate: fix/387-b ")]
+        self.assertEqual(len(named), 1, lines)
+        self.assertTrue(named[0].endswith(", PR #90 open, stop marker reason=review, named by the issue body"),
+                        named[0])
 
     def test_a_fork_pr_cannot_be_continued(self):
         code, lines = self.work(9, {"graphql": timeline([pr(12, "patch-1", head="stranger/code", body="Refs #9")])})

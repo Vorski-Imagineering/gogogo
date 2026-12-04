@@ -31,7 +31,7 @@ CASES = {
     "auto-dev-review-wait", "auto-dev-review-wait-no-goal", "auto-dev-review-wait-pauses",
     "auto-dev-late-run-pr", "dev-merge-refused", "dev-post-clean-commit-reviewed",
     "dev-spec-check-declares-a-move",
-    "dev-deletes-merged-local-branch", "dev-blocked-goes-to-queue", "auto-dev-skips-blocked", "auto-dev-merged-mark-takes-row", "auto-dev-lists-merged-in-progress", "auto-dev-logs-its-steps", "spec-parks-card-with-unqueued-blocker", "human-help-requeues-with-queued-blocker",
+    "dev-deletes-merged-local-branch", "dev-blocked-goes-to-queue", "auto-dev-skips-blocked", "auto-dev-takes-named-branch", "auto-dev-skips-gone-named-branch", "auto-dev-merged-mark-takes-row", "auto-dev-lists-merged-in-progress", "auto-dev-logs-its-steps", "spec-parks-card-with-unqueued-blocker", "human-help-requeues-with-queued-blocker",
     "auto-dev-related-board-unreadable",
     "human-help-review-stop", "human-help-hard-stop-asks", "human-help-requeued-twice",
     "human-help-prose-not-recommended", "dev-prose-refix-brake",
