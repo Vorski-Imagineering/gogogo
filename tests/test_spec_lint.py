@@ -416,6 +416,9 @@ class OtherChecks(unittest.TestCase):
         body = GOOD.replace(self.ROW, "| 2026-09-30 | Approve matching `a\\|b`? | A migration adds the column | — |")
         self.assertTrue(self.apply_warned(body))
 
+    def test_table_rows_strips_only_the_outer_pipes(self):
+        self.assertEqual(sl.table_rows(["|A|B|", "|--|--|", "|X|Y|"]), [["X", "Y"]])
+
     def test_a_looser_denial_still_warns(self):
         body = GOOD.replace(self.ROW, "| 2026-09-30 | What runs? | the script does not run migrations | — |")
         self.assertTrue(self.apply_warned(body))
