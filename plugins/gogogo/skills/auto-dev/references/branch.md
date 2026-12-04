@@ -40,9 +40,9 @@ the issue already has work:
 - A stderr line `the issue body names <b> to continue, which is not a
   candidate` or `the issue body names more than one branch to continue
   (...)`, at exit 0 or 1: **skip** the issue, however many `candidate:` lines
-  there are, with the reason `earlier work: ` then that stderr line and each
-  stdout line, joined by "; ", and leave its card where it is. The body chose
-  a branch the run cannot take.
+  there are, with the reason `the body's branch cannot be taken: ` then that
+  stderr line and each stdout line, joined by "; ", and leave its card where
+  it is.
 - Otherwise, exit 0: take the card and branch, below.
 - Otherwise, exactly one `candidate:` line and no `fork PR` line: take the card, below,
   then **continue on it**, without asking. Check it out (`git switch <branch>`,
