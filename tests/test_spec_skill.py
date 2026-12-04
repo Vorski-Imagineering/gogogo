@@ -340,7 +340,7 @@ class BeforeYouWrite(unittest.TestCase):
         """gogogo#375: step 6 widens the search for a Design that reaches every page."""
         step6 = self.page_wide_step()
         self.assertIn("every page", step6)
-        self.assertIn("not", step6)
+        self.assertIn("**not** contain", step6)
         self.assertRegex(step6, r"budget|bound")
         self.assertIn("## Recon traps", step6)
         self.assertIn("license", step6)
