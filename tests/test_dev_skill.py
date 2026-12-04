@@ -107,6 +107,18 @@ class FreshDecider(unittest.TestCase):
         body = f"## Test cases\n\n{line}\n"
         self.assertEqual(test_guard.licences(body), ["tests/test_x.py::test_y"])
 
+    def test_a_deleted_test_file_is_licensed_by_its_path(self):
+        sys.path.insert(0, str(SKILLS.parent / "scripts"))
+        import test_guard
+        step7 = " ".join(self.step(7).split())
+        self.assertIn("deleted", step7)
+        body = "## Test cases\n\n**Rewrite licensed** (decided in the build by a fresh agent, 2026-12-04): rewrite `tests/test_x.py`: gone.\n"
+        item = {"id": "H1", "kind": "deleted", "path": "tests/test_x.py"}
+        self.assertTrue(test_guard.licensed(item, test_guard.licences(body)))
+
+    def test_a_licensed_carry_on_names_its_tests_record_end(self):
+        self.assertIn("`end=restored`", " ".join(self.step(7).split()))
+
     def test_step_5_stops_after_the_decider_and_saves_the_first_hunks(self):
         step5 = " ".join(self.step(5).split())
         self.assertEqual(step5.count("after step 7 when it applies"), 2)

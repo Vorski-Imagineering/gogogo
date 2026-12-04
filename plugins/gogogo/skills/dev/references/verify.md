@@ -93,7 +93,8 @@ that the change did not get there by weakening a test. In order:
    `verify` output, and the stop's evidence: the quoted spec line, or each
    attempt's hypothesis and why the change could not pass with the test
    restored. It writes one line per `NOT LICENSED` item,
-   `H<k><TAB>license<TAB><path::name>: <what it asserts after>` or
+   `H<k><TAB>license<TAB><path::name>: <what it asserts after>` (the path
+   alone for a deleted file) or
    `H<k><TAB>refuse<TAB><reason>`. It licenses only when the spec's Design or
    Test cases needs what the test asserted to change, and refuses when the
    spec says to keep that test, or the test guards something the spec does
@@ -103,6 +104,7 @@ that the change did not get there by weakening a test. In order:
    - Every item licensed: add to the body file, under `## Test cases`, one
      line per item:
      `**Rewrite licensed** (decided in the build by a fresh agent, <YYYY-MM-DD>): rewrite <path::name in backticks>: <what it asserts after>.`
+     (the path alone for a deleted file).
      Under `## Approvals`, add a *Decided without asking* bullet naming the
      items, the decider's reasons, and that the agent which made the change
      did not decide. Run `spec_lint.py` on the body file; a failure stops as
@@ -112,7 +114,8 @@ that the change did not get there by weakening a test. In order:
      first `list` read (saved at the first exit 1 as
      `<scratch>/tests-first-<n>.diff`), run the lanes, then steps 1 to 4
      again. A `NOT LICENSED` item left after that stops as step 5 says, with
-     no second decider.
+     no second decider. A build that then passes writes `end=restored` in the
+     tests record.
 
 **The real thing, on real data.** Drive the path the issue describes in the
 pre-merge environment and confirm the reported behaviour is gone. Hard-reload
