@@ -65,7 +65,9 @@ related board, that entry's `shipped_columns`).
 `block` sets one link and confirms it from the blocker's side; it never
 removes one.
 
-Exit codes: 0 ok, 1 usage/not-found, 2 the read or write could not be trusted,
+Exit codes: 0 ok (for `move`, also after a write that failed when reading the
+board again finds the card in the target column), 1 usage/not-found, 2 the read
+or write could not be trusted,
 3 `show --expect` or `move --from`: the card is in a different column,
 4 `move`: a move to the needs-a-person column refused because the newest
 comment says no reason. `block`: 0 linked and seen from the blocker's side
@@ -1078,6 +1080,19 @@ def cmd_move(args: argparse.Namespace) -> int:
     return move_card(args.issue, args.repo, args.to, add_missing=args.add_missing, **extra)
 
 
+def column_after_error(number: int, repo: str, error: BoardError) -> str | None:
+    """The card's column read again after a write raised; raise when the board cannot be read twice."""
+    try:
+        card = issue_card(number, repo)["card"]
+    except BoardError:
+        try:
+            card = issue_card(number, repo)["card"]
+        except BoardError as second:
+            raise BoardError(f"the write failed ({error}) and the board could not be read again "
+                             f"({second}); the card may or may not have moved") from second
+    return ((card or {}).get("fieldValueByName") or {}).get("name")
+
+
 def move_card(number: int, repo: str, to: str, *, add_missing: bool = False,
               meta: dict | None = None, expect_from: str | None = None) -> int:
     """Set one issue's column and read it back. Exit-code semantics of `move`.
@@ -1126,23 +1141,37 @@ def move_card(number: int, repo: str, to: str, *, add_missing: bool = False,
         content_id = graphql(
             ISSUE_ID_QUERY, owner=owner, name=name, number=number
         )["repository"]["issue"]["id"]
-        item_id = graphql(
-            ADD_ITEM_MUTATION, project=meta["project_id"], content=content_id
-        )["addProjectV2ItemById"]["item"]["id"]
-        print(f"added #{number} to the board")
+        try:
+            item_id = graphql(
+                ADD_ITEM_MUTATION, project=meta["project_id"], content=content_id
+            )["addProjectV2ItemById"]["item"]["id"]
+            print(f"added #{number} to the board")
+        except BoardError as error:
+            added = issue_card(number, repo)["card"]
+            if not added:
+                raise
+            item_id = added["id"]
+            print(f"added #{number} to the board (confirmed by reading the board again after: {error})")
     else:
         item_id = card["id"]
 
     was = (card or {}).get("fieldValueByName", {})
     was = (was or {}).get("name") or "no status"
 
-    graphql(
-        SET_FIELD_MUTATION,
-        project=meta["project_id"],
-        item=item_id,
-        field=meta["status_field_id"],
-        option=option_id,
-    )
+    try:
+        graphql(
+            SET_FIELD_MUTATION,
+            project=meta["project_id"],
+            item=item_id,
+            field=meta["status_field_id"],
+            option=option_id,
+        )
+    except BoardError as error:
+        now = column_after_error(number, repo, error)
+        if (now or "").lower() != target.lower():
+            raise
+        print(f"#{number}: {was} -> {now} (confirmed by reading the board again after: {error})")
+        return 0
 
     # The mutation returning cleanly is not the claim we need; the claim is that
     # the board now reads back as the column we asked for.
