@@ -139,7 +139,7 @@ class IssueWork(Repos):
         code, lines = self.work(387, {"graphql": timeline(body="**Continue on:** `fix/387-c`\n")})
         self.assertEqual(code, 1)
         self.assertFalse([l for l in lines if "named by the issue body" in l], lines)
-        self.assertIn("the issue body names fix/387-c to continue, which is not a candidate", self.stderr)
+        self.assertIn("the issue body names fix/387-c to continue, which is not a candidate", self.stderr.splitlines())
 
     def test_two_named_branches_mark_none(self):
         self.branch_with("fix/387-a", 1)
@@ -149,7 +149,7 @@ class IssueWork(Repos):
         self.assertEqual(code, 1)
         self.assertFalse([l for l in lines if "named by the issue body" in l], lines)
         self.assertIn("the issue body names more than one branch to continue (fix/387-a, fix/387-b): "
-                      "none is taken as named", self.stderr)
+                      "none is taken as named", self.stderr.splitlines())
 
     def test_a_quoted_or_mid_sentence_mark_is_not_read(self):
         self.branch_with("fix/387-a", 1)
