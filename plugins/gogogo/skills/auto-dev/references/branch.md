@@ -38,7 +38,12 @@ For `worktree`, `git fetch origin` replaces the first line.
 the issue already has work:
 
 - Exit 0: take the card and branch, below.
-- Exactly one `candidate:` line and no `fork PR` line: take the card, below,
+- Exit 1 with a stderr line `the issue body names <b> to continue, which is
+  not a candidate` or `the issue body names more than one branch to continue
+  (...)`: **skip** the issue, however many `candidate:` lines there are, with
+  the reason `earlier work: <that stderr line>; <each line, joined by "; ">`,
+  and leave its card where it is. The body chose a branch the run cannot take.
+- Otherwise, exactly one `candidate:` line and no `fork PR` line: take the card, below,
   then **continue on it**, without asking. Check it out (`git switch <branch>`,
   or `git switch --track origin/<branch>` when it is only on `origin`; for
   `worktree`, `git worktree add <path> <branch>`, or
@@ -100,7 +105,8 @@ worktree. Use it, with no `git worktree add`, only when every check
 holds, all read from the main worktree:
 
 1. `git worktree list --porcelain` has an entry for `<path>` whose
-   `branch` is `refs/heads/<the one candidate>` from `issue_work.py`.
+   `branch` is `refs/heads/<the candidate continued>` from `issue_work.py`
+   (the one candidate, or the one named by the issue body).
 2. `git -C <path> status --porcelain` prints nothing.
 3. `git ls-remote --exit-code origin refs/heads/<branch>` exits 0: the
    branch is on GitHub (a fetch keeps a deleted branch's `origin/<branch>`

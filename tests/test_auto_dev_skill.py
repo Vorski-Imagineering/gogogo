@@ -288,6 +288,29 @@ class TakeWithFrom(unittest.TestCase):
         self.assertIn("--from in_progress", self.step)
 
 
+class NamedBranch(unittest.TestCase):
+    """§3 skips when the body names a branch issue_work.py could not mark, before the one-candidate rule (gogogo#374)."""
+
+    SCRIPT = SKILL.parents[2] / "scripts" / "issue_work.py"
+
+    def setUp(self):
+        self.step = " ".join(moved(BRANCH).split())
+
+    def test_the_skip_quotes_the_notes_the_script_prints(self):
+        source = self.SCRIPT.read_text(encoding="utf-8")
+        notes = re.findall(r'notes\.append\(f"(the issue body names [^"]*)"', source)
+        self.assertEqual(len(notes), 2, notes)
+        for note in notes:
+            words = re.split(r"\{[^}]*\}", note)
+            quoted = "<b>".join(words) if "which is not a candidate" in note else words[0].rstrip("(") + "(...)"
+            self.assertIn(f"`{quoted.strip()}`", self.step)
+
+    def test_the_skip_comes_before_the_one_candidate_rule(self):
+        skip = self.step.index("not a candidate` or")
+        one = self.step.index("exactly one `candidate:` line and no `fork PR` line")
+        self.assertLess(skip, one)
+
+
 class WorktreeSweep(unittest.TestCase):
     """dev and auto-dev remove finished worktrees; status and wrap-up only list them (gogogo#92)."""
 
