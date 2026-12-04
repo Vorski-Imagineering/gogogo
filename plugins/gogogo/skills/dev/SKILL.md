@@ -405,8 +405,8 @@ Comment in the reporter's language, not the codebase's:
   - `weaker`, `licensed` and `restored` are from the first `verify`.
     `attempts` counts restore attempts (0 when none was needed).
   - `end` is `clean` when nothing was unlicensed, `restored` when every
-    unlicensed item was restored (or licensed by §6 step 7's decider) and the change passes, `stopped` after the
-    third attempt, and `unchecked` with `checked=no`.
+    unlicensed item was restored (or licensed by §6 step 7's decider) and the change passes, `stopped` when the issue
+    stopped after the third attempt, and `unchecked` with `checked=no`.
 - **Decided without asking**, when there is any: one bullet per decision you
   took that the body did not settle, with its reason, so the person can
   overturn it.
