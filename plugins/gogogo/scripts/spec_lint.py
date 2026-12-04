@@ -74,6 +74,7 @@ BLOCKED_BY = re.compile(r"^\*\*Blocked by:\*\*(.*)$", re.I)
 SHIPPED_REF = re.compile(r"\x60?((?:[\w.-]+/[\w.-]+)?#\d+)\x60?\s*\(shipped\)", re.I)
 LICENSING = re.compile(r"\b(?:remove[sd]?|delete[sd]?|rewrit(?:e|es|ten|ing))\b", re.I)
 LICENCE_TOKEN = re.compile(r"`([^`\s]+)`")
+NEGATED = re.compile(r"\b(?:no|not|without|nor|never)(?:\s+(?:a|an|any))?(?:\s+(?:new|data|schema))?\s+$", re.I)
 CODE_SPAN = re.compile(r"``.*?``|`[^`]*`")
 
 
@@ -153,7 +154,7 @@ def table_rows(lines):
             if rows:
                 break
             continue
-        cells = [c.strip() for c in text.strip("|").split("|")]
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", text.strip("|"))]
         if all(re.fullmatch(r":?-{2,}:?", c) for c in cells):
             continue
         rows.append(cells)
@@ -197,6 +198,17 @@ def _numbering(title, lines, what):
         return [f"## {title}: items are numbered {', '.join(map(str, numbers))}; number them 1, 2, 3 in "
                 "order through the section"]
     return []
+
+
+def planned(change, rows):
+    """Whether a Question or Chosen cell names the change other than to say there is none."""
+    for row in rows:
+        for cell in row[1:3]:
+            text = re.sub(r"[*`]", "", cell)
+            for m in re.finditer(rf"\b{re.escape(change)}", text, re.I):
+                if not NEGATED.search(text[:m.start()]):
+                    return True
+    return False
 
 
 def lint(body, settings):
@@ -279,10 +291,11 @@ def lint(body, settings):
                             "confirms a fix in this repo)")
 
     # --- Approvals --------------------------------------------------------
-    approvals_text = ""
+    approvals_text, approvals_rows = "", []
     if "Approvals" in by_title:
         _, lines = by_title["Approvals"]
         approvals_text = "\n".join(lines)
+        approvals_rows = table_rows(lines)
         header = next((ln for ln in lines if ln.strip().startswith("|")), "")
         columns = norm(header)
         if not all(word in columns for word in ("date", "question", "chosen", "rejected")):
@@ -397,7 +410,7 @@ def lint(body, settings):
     # --- two-licence changes ----------------------------------------------
     for entry in settings.get("hard_stops", {}).get("two_licence", []):
         change = entry.get("change", "")
-        if change and re.search(rf"\b{re.escape(change)}", approvals_text, re.I) \
+        if change and planned(change, approvals_rows) \
                 and not re.search(r"\bappl(y|ies|ying|ied)\b", approvals_text, re.I):
             warnings.append(f"## Approvals: mentions a {change} but has no row about applying it "
                             f"({entry.get('apply', 'apply')}); the unattended run will build it "
