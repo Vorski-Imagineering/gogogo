@@ -135,3 +135,18 @@ the spec and name them.
    own rewrite.
 5. Say in `## Context` which patterns were searched. List none when none are
    found. A test the search misses still stops the run. A spec that leaves the search to the build ("the build re-runs the search", "if a test exists, the build stops") has not finished it: finish it before posting.
+6. **A Design that adds to every page or response.** When a Design item puts
+   something where every page, view or response passes (a shared layout or
+   template, a wrapper, a hook every request runs), step 1's search finds
+   the tests that name the new code, not the tests that will notice it.
+   Also search the lanes' `tests` patterns for:
+   - checks that a page does **not** contain something, naming what the
+     Design adds (its markup, text, class or mark), in the negative form of
+     the test framework's assertions; and
+   - tests that count or bound the work of a page or request (queries,
+     calls, time) on any page the change reaches.
+   Name each one found as step 3 says. For a budget, either license its
+   rewrite with a bound and its reason ("may rise by at most 1, for the
+   lookup the badge makes"), or state in the Design the cost the change
+   must stay within. Say in `## Context` which forms were searched; the
+   forms this codebase uses belong in the profile's `## Recon traps`.
