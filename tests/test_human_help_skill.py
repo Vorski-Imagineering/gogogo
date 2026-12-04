@@ -99,6 +99,15 @@ class QueuedBlocker(unittest.TestCase):
         self.assertIn("tracker.queue", REASONS_MD.split("A `blocked` skip", 1)[1].split("\n## ", 1)[0])
 
 
+class ParkedBlocker(unittest.TestCase):
+    """gogogo#373: a blocked skip whose blocker is still out of the queue goes to Backlog without a question."""
+
+    def test_the_blocked_paragraph_parks_the_card(self):
+        para = REASONS_MD.split("A `blocked` skip", 1)[1].split("\n\n", 1)[0]
+        for name in ("outcome=backlog", "label: apply", "--from needs_human", "tracker.queue"):
+            self.assertIn(name, para)
+
+
 class Outcomes(unittest.TestCase):
     def test_back_to_new_is_an_outcome(self):
         outcomes = SKILL_MD.split("## Outcomes")[1].split("\n## ")[0]

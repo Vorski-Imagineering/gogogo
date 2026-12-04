@@ -87,8 +87,7 @@ repo first ([Adopting it in a repo](#adopting-it-in-a-repo), step 1).
    carries GitHub's "blocked by" link and is passed over during the run, until
    that issue merges, or until it ships when the spec marks it `(shipped)`, or
    until the merge the spec names has happened, when it marks the ref `(merged: …)`;
-   one still blocked when the run closes goes to `Human!Help!` with a note
-   naming the blocker. A card is queued only when each open blocker is queued too or has merged. Preview the run first with
+   one still blocked when the run closes stays queued when its blockers are, and otherwise moves to Backlog with a comment naming them. A card is queued only when each open blocker is queued too or has merged. Preview the run first with
    `/gogogo:auto-dev --triage-only`, which changes nothing.
 
 ### auto-dev under `/goal`

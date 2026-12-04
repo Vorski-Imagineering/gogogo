@@ -111,7 +111,7 @@ An auto-dev triage skip: the issue was not workable at triage (a missing
 decision, a lint failure, or a Hard Stop with no approval row). Always a
 question. For a Hard Stop, it lists the change's edge cases as `hard-stop` says.
 
-A `blocked` skip (auto-dev's `references/blocked.md` rule 8): read each blocker its Needs-you names with `<tracker.tool> show <n>`. Offer the requeue only when every one is merged or open in `tracker.queue`, or for an `until shipped` blocker, in production. Otherwise the question names what is still open, and its first choice is to leave the card.
+A `blocked` skip (auto-dev's `references/blocked.md` rule 8, before it parked such cards): read each blocker its Needs-you names with `<tracker.tool> show <n>`. Requeue only when every one is merged or open in `tracker.queue`, or for an `until shipped` blocker, in production. Otherwise ask nothing: when the body's lint ends `label: apply`, add the ready label back, move the card with `tracker.py move <n> --from needs_human --to "<column>"` to the board's single column whose name contains `backlog`, and comment naming each open blocker and its place, that the card needs no person, and to run `/gogogo:spec <n>` once each is queued or merged, ending with `<!-- gogogo:human-help v=1 outcome=backlog -->`. A lint that withholds, or no such column or several: a question, its first choice to leave the card.
 
 ## `none`
 
