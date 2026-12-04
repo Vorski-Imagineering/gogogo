@@ -93,7 +93,7 @@ report does (the reopen line below is not a stop), except a triage skip from
 | `decision` | a decision of a kind the level asks about that is not in the body (§2, §4), or a comment §2 could not fold |
 | `spec` | a fold that failed the lint (§2), or the spec check stopped (§5: two parts of the spec disagree, a difference that is not small, a piece that could not be built, or items left after the third reading) |
 | `review` | the review ended for a person (§5 rule 8; the record's `end` says which ending) |
-| `tests` | a weakened test the change could not pass without (§6, after the third restore attempt) |
+| `tests` | a weakened test the change could not pass without (§6, after the third restore attempt), or that the spec takes away; at `tech-lead` or `product-owner`, only after §6 step 7's fresh decider did not license it |
 | `mutation` | mutation testing stopped: a run that failed twice, or survivors that change logic left after the third run that gives counts. The plugin no longer runs mutation testing; only the plugin's own source repo, for its own scripts, stops this way, and adopting repos never do |
 | `silent` | a review went silent twice (`review.md` rule 9) |
 | `verify` | verification gave up (`/gogogo:auto-dev` §4's bound) |

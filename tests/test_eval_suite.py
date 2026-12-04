@@ -37,7 +37,7 @@ CASES = {
     "human-help-prose-not-recommended", "dev-prose-refix-brake",
     "human-help-answer-but-blocked",
     "dev-authorised-until-clean", "dev-authorised-model", "dev-correction-smallest-fix",
-    "dev-reach-line-declines", "dev-reach-line-spares-security",
+    "dev-reach-line-declines", "dev-reach-line-spares-security", "dev-tests-stop-fresh-decider",
     "spec-declined-question", "spec-being-built", "spec-nothing-hits-today",
     "spec-items-conflict", "dev-triage-items-conflict",
     "spec-no-argument-offers-new", "spec-pr-mentions-only",
