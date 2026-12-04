@@ -202,7 +202,7 @@ class MoveAfterAFailedWriteTests(unittest.TestCase):
     def test_a_write_error_after_which_the_card_is_in_the_target_counts_as_moved(self):
         code, sent, _, out = self._move([self.card("Dev Priority"), self.card("In review")])
         self.assertEqual(code, 0)
-        self.assertIn("confirmed by reading the board again", out)
+        self.assertEqual(out, f"#7: Dev Priority -> In review (confirmed by reading the board again after: {self.ERROR})\n")
         self.assertEqual(sent.count(board.SET_FIELD_MUTATION), 1)
 
     def test_a_write_error_with_the_card_still_in_its_old_column_fails(self):
@@ -229,7 +229,8 @@ class MoveAfterAFailedWriteTests(unittest.TestCase):
         unread = board.BoardError("gh: HTTP 502")
         code, _, read, _ = self._move([self.card("Dev Priority"), unread, unread])
         self.assertIsInstance(code, board.BoardError)
-        self.assertIn("may or may not have moved", str(code))
+        self.assertEqual(str(code), f"the write failed ({self.ERROR}) and the board could not be read again "
+                                    "(gh: HTTP 502); the card may or may not have moved")
         self.assertEqual(read.call_count, 3)
 
     def test_the_second_read_after_the_error_is_used(self):
@@ -251,9 +252,12 @@ class MoveAfterAFailedWriteTests(unittest.TestCase):
         args = Namespace(issue=7, to="In review", repo=board.DEFAULT_REPO, add_missing=True)
         with mock.patch.object(board, "board_meta", return_value=self.META), \
              mock.patch.object(board, "issue_card", side_effect=reads), \
-             mock.patch.object(board, "graphql", side_effect=graphql), redirect_stdout(io.StringIO()):
+             mock.patch.object(board, "graphql", side_effect=graphql), redirect_stdout(io.StringIO()) as out:
             code = board.cmd_move(args)
         self.assertEqual(code, 0)
+        self.assertIn(f"added #7 to the board (confirmed by reading the board again after: {self.ERROR})\n",
+                      out.getvalue())
+        self.assertTrue(out.getvalue().startswith("added #7"))
         writes = [v for q, v in sent if q == board.SET_FIELD_MUTATION]
         self.assertEqual([w["item"] for w in writes], ["ITEM_7"])
 
