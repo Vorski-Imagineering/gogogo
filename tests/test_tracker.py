@@ -263,6 +263,39 @@ class MoveAfterAFailedWriteTests(unittest.TestCase):
         self.assertIn("504", str(code))
         self.assertNotIn(board.SET_FIELD_MUTATION, sent)
 
+    def test_an_add_that_succeeds_writes_the_column_on_the_new_card(self):
+        sent = []
+
+        def graphql(query, **variables):
+            sent.append((query, variables))
+            if query == board.ADD_ITEM_MUTATION:
+                return {"addProjectV2ItemById": {"item": {"id": "ITEM_new"}}}
+            return {"repository": {"issue": {"id": "I_7"}}}
+
+        reads = [{"issue": {}, "card": None}, {"issue": {}, "card": self.card("In review")}]
+        args = Namespace(issue=7, to="In review", repo=board.DEFAULT_REPO, add_missing=True)
+        out = io.StringIO()
+        with mock.patch.object(board, "board_meta", return_value=self.META), \
+             mock.patch.object(board, "issue_card", side_effect=reads), \
+             mock.patch.object(board, "graphql", side_effect=graphql), redirect_stdout(out):
+            self.assertEqual(board.cmd_move(args), 0)
+        self.assertEqual([v["item"] for q, v in sent if q == board.SET_FIELD_MUTATION], ["ITEM_new"])
+        self.assertIn("added #7 to the board\n", out.getvalue())
+
+    def test_no_card_read_again_never_matches_any_column_name(self):
+        meta = dict(self.META, options=dict(self.META["options"], XXXX="xxx"))
+        args = Namespace(issue=7, to="XXXX", repo=board.DEFAULT_REPO, add_missing=False)
+
+        def graphql(query, **variables):
+            raise board.BoardError(self.ERROR)
+
+        with mock.patch.object(board, "board_meta", return_value=meta), \
+             mock.patch.object(board, "issue_card", side_effect=[{"issue": {}, "card": self.card("Dev Priority")},
+                                                                 {"issue": {}, "card": None}]), \
+             mock.patch.object(board, "graphql", side_effect=graphql), redirect_stdout(io.StringIO()):
+            with self.assertRaises(board.BoardError):
+                board.cmd_move(args)
+
     def test_an_add_that_raised_and_a_board_that_cannot_be_read_says_it_may_have_landed(self):
         code, sent, _, _ = self._move([None, board.BoardError("gh: HTTP 502")], add_missing=True)
         self.assertIsInstance(code, board.BoardError)
