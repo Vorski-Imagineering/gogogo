@@ -383,6 +383,39 @@ class OtherChecks(unittest.TestCase):
         with_apply = body.replace("| yes | no |", "| yes | no |\n| 2026-09-30 | Apply it to dev during the run? | yes | no |")
         self.assertFalse(any("no row about applying it" in w for w in run(with_apply)[1]))
 
+    ROW = "| 2026-09-30 | None — every Hard Stop item is no, implement directly. | — | — |"
+
+    def apply_warned(self, body):
+        return any("no row about applying it" in w for w in run(body)[1])
+
+    def test_a_denied_migration_does_not_warn(self):
+        for chosen in ("No migration.", "is data, not a migration", "**No** data migration",
+                       "without a new migration"):
+            with self.subTest(chosen=chosen):
+                body = GOOD.replace(self.ROW, f"| 2026-09-30 | Is it data? | {chosen} | — |")
+                self.assertFalse(self.apply_warned(body))
+
+    def test_a_migration_outside_question_and_answer_does_not_warn(self):
+        for body in (
+            GOOD.replace("Not approved: none", "Not approved: none\n\nDecided without asking:\n- A migration adds `x`."),
+            GOOD.replace("Not approved: none", "Not approved: the migration"),
+            GOOD.replace(self.ROW, "| 2026-09-30 | Which way? | a setting | a migration |"),
+        ):
+            with self.subTest(body=body[body.index("## Approvals"):body.index("## Context")]):
+                self.assertFalse(self.apply_warned(body))
+
+    def test_a_denial_does_not_silence_a_later_mention(self):
+        body = GOOD.replace(self.ROW, "| 2026-09-30 | When? | No migration now; a migration after the dump | — |")
+        self.assertTrue(self.apply_warned(body))
+
+    def test_a_migration_in_the_chosen_cell_warns(self):
+        body = GOOD.replace(self.ROW, "| 2026-09-30 | How is it seeded? | A data migration seeds it | — |")
+        self.assertTrue(self.apply_warned(body))
+
+    def test_a_looser_denial_still_warns(self):
+        body = GOOD.replace(self.ROW, "| 2026-09-30 | What runs? | the script does not run migrations | — |")
+        self.assertTrue(self.apply_warned(body))
+
     def test_external_unknown_withholds_the_label(self):
         body = GOOD.replace("Not approved: none", "External unknown: the vendor's limit, from Sam by Friday.\n\nNot approved: none")
         errs, _, withheld = run(body)
