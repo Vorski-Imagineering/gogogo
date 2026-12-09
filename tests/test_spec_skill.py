@@ -240,6 +240,16 @@ class SeveralIssues(unittest.TestCase):
         for setting in re.findall(r"`(tracker\.[a-z_.]+)`", sub):
             self.assertIn(setting, pc.FIELDS, setting)
 
+    def test_rule_4_takes_two_passes(self):
+        sub = "\n".join(several_lines())
+        rule4 = sub.split("\n4. ")[1].split("\n5. ")[0]
+        for word in ("**First pass", "**Second pass", "held"):
+            self.assertIn(word, rule4)
+
+    def test_the_final_report_names_a_held_issue(self):
+        sub = " ".join(" ".join(several_lines()).split())
+        self.assertIn("held: no person to ask", sub.split(" 7. ")[1])
+
     def test_a_ready_skip_still_moves_its_card(self):
         sub = " ".join(" ".join(several_lines()).split())
         rule3 = sub.split("3. ")[1].split(" 4. ")[0]
