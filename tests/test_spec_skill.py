@@ -340,6 +340,24 @@ class BeforeYouWrite(unittest.TestCase):
         self.assertIn("constant", step1)
         self.assertIn("the build re-runs the search", step5)
 
+    def page_wide_step(self):
+        recon = (SKILL.parent / "references" / "recon.md").read_text(encoding="utf-8")
+        reversed_ = recon.split("## Tests a Design reverses")[1].split("\n## ")[0]
+        self.assertIn("\n6. ", reversed_)
+        return " ".join(reversed_.split("\n6. ")[1].split())
+
+    def test_a_page_wide_design_searches_absence_checks_and_budgets(self):
+        """gogogo#375: step 6 widens the search for a Design that reaches every page."""
+        step6 = self.page_wide_step()
+        self.assertIn("every page", step6)
+        self.assertIn("**not** contain", step6)
+        self.assertRegex(step6, r"budget|bound")
+        self.assertIn("## Recon traps", step6)
+        self.assertIn("license", step6)
+
+    def test_the_page_wide_step_names_no_framework(self):
+        self.assertIsNone(re.search(PROJECT_NAMES, self.page_wide_step(), re.I))
+
     def test_building_section_directly_before_before_you_write(self):
         lines = skill_text().splitlines()
         heads = [i for i, line in enumerate(lines) if line.startswith(BUILDING)]

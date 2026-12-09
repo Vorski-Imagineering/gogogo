@@ -399,14 +399,14 @@ Comment in the reporter's language, not the codebase's:
     never edited after it is posted.
 - **How the tests were compared** (§6): how many test hunks were checked, and
   how many were `weaker`, `licensed` and restored, or "tests not checked" and
-  why. End the comment with this record on its own line, after the review
+  why; each test a fresh decider licensed in the build (§6 step 7) is named, saying so. End the comment with this record on its own line, after the review
   record, with no spaces inside a value:
   `<!-- gogogo:tests v=1 checked=<yes|no> hunks=<n> weaker=<n> licensed=<n> restored=<n> attempts=<n> end=<clean|restored|stopped|unchecked> -->`
   - `weaker`, `licensed` and `restored` are from the first `verify`.
     `attempts` counts restore attempts (0 when none was needed).
   - `end` is `clean` when nothing was unlicensed, `restored` when every
-    unlicensed item was restored and the change passes, `stopped` after the
-    third attempt, and `unchecked` with `checked=no`.
+    unlicensed item was restored (or licensed by §6 step 7's decider) and the change passes, `stopped` when the issue
+    stopped after the third attempt, and `unchecked` with `checked=no`.
 - **Decided without asking**, when there is any: one bullet per decision you
   took that the body did not settle, with its reason, so the person can
   overturn it.
