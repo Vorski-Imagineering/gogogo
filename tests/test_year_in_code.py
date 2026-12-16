@@ -85,5 +85,145 @@ class Shape(unittest.TestCase):
         self.assertEqual(len(report["months"]), 12)
 
 
+def lines_of(n, prefix="x"):
+    return "".join(f"{prefix}{i} = {i}\n" for i in range(n))
+
+
+def total(rows, key="lines"):
+    return sum(r[key] for r in rows)
+
+
+class Surviving(unittest.TestCase):
+    def report(self, commits, year=2026, **kw):
+        with tempfile.TemporaryDirectory() as tmp:
+            return yic.build_report(make_repo(tmp, commits, **kw), year)
+
+    def test_counts_only_lines_blamed_to_the_year(self):
+        r = self.report([
+            {"date": "2025-06-01T10:00:00Z", "files": {"a.py": "a = 1\n"}},
+            {"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\nb = 2\nc = 3\n"}},
+        ])
+        self.assertEqual(total(r["survive"]), 2)
+        self.assertEqual({(x["language"], x["kind"]) for x in r["survive"]}, {("Python", "code")})
+
+    def test_year_all_counts_every_line(self):
+        r = self.report([
+            {"date": "2025-06-01T10:00:00Z", "files": {"a.py": "a = 1\n"}},
+            {"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\nb = 2\n"}},
+        ], year="all")
+        self.assertEqual(total(r["survive"]), 2)
+
+    def test_year_boundary_is_utc(self):
+        commits = [
+            {"date": "2026-12-31T23:30:00Z", "files": {"b.py": "b = 1\n"}},
+            {"date": "2027-01-01T00:00:00Z", "files": {"c.py": "c = 1\n"}},
+        ]
+        self.assertEqual(total(self.report(commits, 2026)["survive"]), 1)
+        self.assertEqual(total(self.report(commits, 2027)["survive"]), 1)
+
+    def test_blank_lines_are_not_counted(self):
+        r = self.report([{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n\n\nb = 2\n"}}])
+        self.assertEqual(total(r["survive"]), 2)
+
+    def test_test_files_are_kind_test(self):
+        r = self.report([{"date": "2026-02-01T10:00:00Z", "files": {"tests/t.py": "t = 1\n", "a.py": "a = 1\n"}}])
+        self.assertEqual({x["kind"] for x in r["survive"]}, {"test", "code"})
+
+    def test_each_row_carries_its_blob(self):
+        r = self.report([{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
+        self.assertRegex(r["survive"][0]["blob"], r"^[0-9a-f]{40}$")
+
+    def test_minified_and_duplicate_files_are_listed_as_excluded_not_counted(self):
+        long_line = "var a=" + "1+" * 300 + "1;\n"
+        r = self.report([{"date": "2026-02-01T10:00:00Z", "files": {
+            "app.js": long_line, "x/one.py": "a = 1\nb = 2\n", "x/two.py": "a = 1\nb = 2\n",
+            "node_modules/dep.js": "var d = 1;\n"}}])
+        self.assertEqual(total(r["survive"]), 2)
+        reasons = {e["reason"]: e for e in r["excluded"]}
+        self.assertEqual(reasons["minified (very long lines)"]["files"], 1)
+        self.assertEqual(reasons["duplicate files"]["lines"], 2)
+        self.assertEqual(reasons["dependencies and build output"]["files"], 1)
+
+    def test_saved_or_scraped_content_is_excluded_by_folder(self):
+        r = self.report([{"date": "2026-02-01T10:00:00Z", "files": {
+            "research/page1.html": "<p>x</p>\n", "src/index.html": "<p>y</p>\n"}}])
+        self.assertEqual(total(r["survive"]), 1)
+        self.assertIn("saved or scraped content", {e["reason"] for e in r["excluded"]})
+
+    def test_ignore_file_excludes_matching_paths(self):
+        r = self.report([{"date": "2026-02-01T10:00:00Z", "files": {
+            ".year-in-code-ignore": "# data\ndata/*\n", "data/big.py": "a = 1\n", "a.py": "a = 1\nb = 2\n"}}])
+        self.assertEqual(total(r["survive"]), 2)
+        self.assertIn("ignored by .year-in-code-ignore", {e["reason"] for e in r["excluded"]})
+
+    def test_binary_and_non_utf8_files_do_not_raise(self):
+        r = self.report([{"date": "2026-02-01T10:00:00Z", "files": {
+            "bad.py": b"x = '\xff\xfe'\ny = 2\n", "blob.js": b"\x00\x01\x02\n", "ok.py": "a = 1\n"}}])
+        self.assertGreaterEqual(total(r["survive"]), 1)
+
+    def test_no_commits_in_the_year_gives_zeros(self):
+        r = self.report([{"date": "2025-06-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
+        self.assertEqual(r["survive"], [])
+        self.assertEqual(r["activity"]["commits"], 0)
+        self.assertIsNone(r["activity"]["busiest_month"])
+        self.assertEqual(r["first_commit"], "2025-06-01")
+        self.assertFalse(r["started_in_year"])
+
+
+class ChurnAndActivity(unittest.TestCase):
+    def report(self, commits, year=2026, **kw):
+        with tempfile.TemporaryDirectory() as tmp:
+            return yic.build_report(make_repo(tmp, commits, **kw), year)
+
+    def test_churn_counts_added_and_removed_in_the_year(self):
+        r = self.report([
+            {"date": "2025-06-01T10:00:00Z", "files": {"a.py": lines_of(3)}},
+            {"date": "2026-02-01T10:00:00Z", "files": {"a.py": lines_of(3).replace("x0 = 0", "y = 9") + "z = 1\n"}},
+        ])
+        self.assertEqual((total(r["churn"], "added"), total(r["churn"], "removed")), (2, 1))
+        self.assertEqual(r["months"][1]["added"], 2)
+
+    def test_started_in_year_and_first_commit(self):
+        r = self.report([{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
+        self.assertTrue(r["started_in_year"])
+        self.assertEqual(r["first_commit"], "2026-02-01")
+
+    def test_longest_streak_and_busiest_month(self):
+        days = ["2026-03-01", "2026-03-02", "2026-03-03", "2026-03-10", "2026-04-01"]
+        r = self.report([{"date": f"{d}T10:00:00Z", "files": {"a.py": f"a = {i}\n"}} for i, d in enumerate(days)])
+        self.assertEqual(r["activity"], {"commits": 5, "active_days": 5, "longest_streak": 3, "busiest_month": "2026-03"})
+        self.assertEqual(r["months"][2]["commits"], 4)
+        self.assertEqual(r["months"][2]["active_days"], 4)
+
+    def test_mailmap_merges_two_emails_into_one_person(self):
+        r = self.report([
+            {"date": "2026-02-01T10:00:00Z", "author": "Ada <ada@home.example>", "files": {
+                ".mailmap": "Ada Lovelace <ada@example.org> <ada@home.example>\nAda Lovelace <ada@example.org> <ada@work.example>\n",
+                "a.py": "a = 1\n"}},
+            {"date": "2026-02-02T10:00:00Z", "author": "Ada <ada@work.example>", "files": {"b.py": "b = 1\n"}},
+        ])
+        self.assertEqual([p["name"] for p in r["people"]], ["Ada Lovelace"])
+        self.assertEqual(r["people"][0]["commits"], 2)
+        self.assertEqual({x["person"] for x in r["survive"]}, {"Ada Lovelace"})
+
+    def test_bots_are_marked(self):
+        r = self.report([
+            {"date": "2026-02-01T10:00:00Z", "author": "dependabot[bot] <1+d@users.noreply.github.com>", "files": {"a.py": "a = 1\n"}},
+            {"date": "2026-02-02T10:00:00Z", "files": {"b.py": "b = 1\n"}},
+        ])
+        self.assertEqual({p["name"]: p["bot"] for p in r["people"]},
+                         {"dependabot[bot]": True, "Ada Lovelace": False})
+
+    def test_report_holds_no_email_address(self):
+        r = self.report([{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
+        self.assertNotIn("@", json.dumps(r))
+
+    def test_no_origin_falls_back_to_the_current_branch(self):
+        r = self.report([{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}], branch="trunk")
+        self.assertEqual(r["repo"]["branch"], "trunk")
+        self.assertIsNone(r["repo"]["remote"])
+        self.assertRegex(r["repo"]["head"], r"^[0-9a-f]{40}$")
+
+
 if __name__ == "__main__":
     unittest.main()
