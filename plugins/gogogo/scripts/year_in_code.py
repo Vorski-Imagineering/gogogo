@@ -105,7 +105,6 @@ class Repo:
 
     def __init__(self, path):
         self.path = Path(path)
-        self._mail = {}
 
     def git(self, *args) -> bytes:
         done = subprocess.run(["git", "-C", str(self.path), *args], capture_output=True)
@@ -132,14 +131,6 @@ class Repo:
         url = self.text("remote", "get-url", "origin").strip()
         return re.sub(r"//[^/@]*@", "//", url) if url else None
 
-    def person(self, name: str, email: str) -> str:
-        """The name the repository's .mailmap gives this author; never the address."""
-        key = (name, email)
-        if key not in self._mail:
-            out = self.text("check-mailmap", f"{name} <{email}>").strip()
-            self._mail[key] = re.sub(r"\s*<[^>]*>\s*$", "", out) or name
-        return self._mail[key]
-
 
 _BOT = re.compile(r"\[bot\]$|^(dependabot|renovate|github-actions|copilot)\b", re.I)
 
@@ -163,16 +154,16 @@ def _day(ts: int) -> dt.date:
 
 
 def read_commits(repo: Repo, branch: str) -> list[dict]:
-    """Every non-merge commit on the branch: hash, author time, person, files [(path, added, removed)]."""
-    out = repo.text("log", branch, "--no-merges", "--no-renames", "--numstat",
-                    "--format=@@\t%H\t%at\t%an\t%ae")
+    """Every non-merge commit on the branch: author time, person (as the repo's .mailmap names
+    them), files [(path, added, removed)]."""
+    out = repo.text("log", branch, "--no-merges", "--no-renames", "--numstat", "--format=@@\t%at\t%aN")
     commits, cur = [], None
     for line in out.splitlines():
         if line.startswith("@@\t"):
-            _, h, at, an, ae = line.split("\t", 4)
-            cur = {"hash": h, "at": int(at), "person": repo.person(an, ae), "files": []}
+            _, at, name = line.split("\t", 2)
+            cur = {"at": int(at), "person": name, "files": []}
             commits.append(cur)
-        elif line and cur is not None:
+        elif cur is not None:
             parts = line.split("\t", 2)
             if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
                 cur["files"].append((parts[2], int(parts[0]), int(parts[1])))
@@ -185,12 +176,12 @@ def ignore_globs(repo: Repo, branch: str) -> list[str]:
 
 
 def _blame(repo_path, branch, path):
-    """(non-blank line counts by (name, mail, author time), total lines, long chars, has NUL, non-blank)."""
+    """(non-blank line counts by (author, author time), total lines, characters, has NUL, non-blank lines)."""
     done = subprocess.run(["git", "-C", str(repo_path), "blame", "--line-porcelain", branch, "--", path],
                           capture_output=True)
     text = done.stdout.decode("utf-8", "replace")
     by_author = collections.Counter()
-    name = mail = ""
+    name = ""
     at = 0
     total = longest = nonblank = 0
     nul = False
@@ -202,11 +193,9 @@ def _blame(repo_path, branch, path):
             nul = nul or "\x00" in body
             if body.strip():
                 nonblank += 1
-                by_author[(name, mail, at)] += 1
+                by_author[(name, at)] += 1
         elif line.startswith("author "):
             name = line[7:]
-        elif line.startswith("author-mail "):
-            mail = line[12:].strip("<>")
         elif line.startswith("author-time "):
             at = int(line[12:])
     return by_author, total, longest, nul, nonblank
@@ -263,9 +252,9 @@ def surviving(repo: Repo, branch: str, window) -> tuple[list[dict], list[dict]]:
             exclude("minified (very long lines)", nonblank)
             continue
         mine = collections.Counter()
-        for (name, mail, at), n in by_author.items():
+        for (name, at), n in by_author.items():
             if _in(window, at):
-                mine[repo.person(name, mail)] += n
+                mine[name] += n
         rows.extend({"blob": blob, "language": language, "kind": kind, "person": person, "lines": n}
                     for person, n in mine.items())
     excluded_rows = [{"reason": r, "files": f, "lines": ln} for r, (f, ln) in excluded.items()]
@@ -322,7 +311,7 @@ def run_gh(repo_path, args):
 
 
 def _epoch(stamp: str) -> int:
-    return int(dt.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp())
+    return int(dt.datetime.fromisoformat(stamp).timestamp())
 
 
 def delivered(repo: Repo, window, use_gh: bool, runner=None) -> dict:
@@ -337,8 +326,11 @@ def delivered(repo: Repo, window, use_gh: bool, runner=None) -> dict:
     issues = runner(repo.path, ["issue", "list", "--state", "closed", "--limit", "1000",
                                 "--json", "closedAt,stateReason"])
     try:
-        merged = [_epoch(p["mergedAt"]) for p in json.loads(prs)]
-        closed = [_epoch(i["closedAt"]) for i in json.loads(issues) if i.get("stateReason") != "NOT_PLANNED"]
+        prs, issues = json.loads(prs), json.loads(issues)
+        if not isinstance(prs, list) or not isinstance(issues, list):
+            return result
+        merged = [_epoch(p["mergedAt"]) for p in prs]
+        closed = [_epoch(i["closedAt"]) for i in issues if i.get("stateReason") != "NOT_PLANNED"]
     except (TypeError, ValueError, KeyError):
         return result
     result.update(available=True, prs_merged=sum(_in(window, t) for t in merged),
@@ -356,7 +348,7 @@ def build_report(repo_path, year, use_gh: bool = False, runner=None) -> dict:
         "first_commit": None, "started_in_year": False,
         "months": _empty_months(year),
         "activity": {"commits": 0, "active_days": 0, "longest_streak": 0, "busiest_month": None},
-        "survive": [], "churn": [], "people": [],
+        "days": [], "survive": [], "churn": [], "people": [],
         "ai_marker": {"commits": 0, "of": 0},
         "unmerged": {"commits": 0},
         "delivered": {"available": False, "prs_merged": None, "issues_closed": None, "releases": None},
@@ -374,7 +366,7 @@ def build_report(repo_path, year, use_gh: bool = False, runner=None) -> dict:
     if commits:
         first = _day(min(c["at"] for c in commits))
         report["first_commit"] = first.isoformat()
-        report["started_in_year"] = year != "all" and first.year == year
+        report["started_in_year"] = isinstance(year, int) and first.year == year
 
     days, month_days, month_commits = set(), collections.defaultdict(set), collections.Counter()
     people = collections.Counter()
@@ -398,6 +390,7 @@ def build_report(repo_path, year, use_gh: bool = False, runner=None) -> dict:
             churn[(lk[0], lk[1], c["person"])][1] += removed
             row["added"] += added
             row["removed"] += removed
+    report["days"] = sorted(d.isoformat() for d in days)
     for i, d in month_days.items():
         report["months"][i]["active_days"] = len(d)
     busiest = max(sorted(month_commits), key=lambda m: month_commits[m]) if month_commits else None
@@ -515,8 +508,7 @@ def main(argv=None) -> int:
     ap.add_argument("--markdown", metavar="FILE", help="write the Markdown report here")
     ap.add_argument("--no-gh", action="store_true", help="do not ask gh for pull requests and issues")
     args = ap.parse_args(argv)
-    if not (Path(args.repo) / ".git").exists() and not subprocess.run(
-            ["git", "-C", args.repo, "rev-parse", "--git-dir"], capture_output=True).returncode == 0:
+    if subprocess.run(["git", "-C", args.repo, "rev-parse", "--git-dir"], capture_output=True).returncode != 0:
         ap.error(f"{args.repo} is not a git repository")
     report = build_report(Path(args.repo).resolve(), args.year, use_gh=not args.no_gh)
     if args.json:

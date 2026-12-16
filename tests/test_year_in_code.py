@@ -4,13 +4,16 @@
     python3 -m unittest tests.test_year_in_code
 """
 
+import datetime
 import json
 import os
+import stat
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "plugins" / "gogogo" / "scripts" / "year_in_code.py"
@@ -18,7 +21,7 @@ sys.path.insert(0, str(ROOT / "plugins" / "gogogo" / "scripts"))
 
 import year_in_code as yic  # noqa: E402
 
-SHAPE_KEYS = {"schema", "year", "repo", "first_commit", "started_in_year", "months", "activity",
+SHAPE_KEYS = {"schema", "year", "repo", "first_commit", "started_in_year", "months", "activity", "days",
               "survive", "churn", "people", "ai_marker", "unmerged", "delivered", "excluded"}
 
 
@@ -344,6 +347,627 @@ class Output(unittest.TestCase):
 
     def test_cli_rejects_a_year_that_is_not_a_number_or_all(self):
         self.assertNotEqual(self.run_cli("--year", "soon").returncode, 0)
+
+
+# --- what the tables and thresholds say, pinned independently of the module ------------
+
+LANGUAGE_BY_EXTENSION = {
+    "py": "Python", "js": "JavaScript", "mjs": "JavaScript", "cjs": "JavaScript", "jsx": "JavaScript",
+    "ts": "TypeScript", "tsx": "TypeScript", "go": "Go", "rs": "Rust", "swift": "Swift", "java": "Java",
+    "kt": "Kotlin", "c": "C/C++", "cc": "C/C++", "cpp": "C/C++", "h": "C/C++", "hpp": "C/C++",
+    "cs": "C#", "rb": "Ruby", "php": "PHP", "sh": "Shell", "bash": "Shell", "zsh": "Shell",
+    "sql": "SQL", "html": "HTML", "htm": "HTML", "css": "CSS", "scss": "CSS", "vue": "Vue",
+    "svelte": "Svelte", "astro": "Astro", "dart": "Dart", "tf": "Terraform", "sol": "Solidity",
+    "lua": "Lua", "pl": "Perl", "r": "R", "m": "Objective-C", "ps1": "PowerShell",
+    "liquid": "Templates", "j2": "Templates", "njk": "Templates", "twig": "Templates", "hbs": "Templates",
+}
+SAVED_FOLDERS = ["research", "scraped", "scrape", "saved", "saved-pages", "snapshots", "mirror",
+                 "crawl", "crawled", "wayback"]
+
+
+class Tables(unittest.TestCase):
+    def test_every_extension_maps_to_its_language(self):
+        for ext, language in LANGUAGE_BY_EXTENSION.items():
+            self.assertEqual(yic.classify(f"src/x.{ext}"), (language, "code"), ext)
+
+    def test_extension_rules(self):
+        self.assertEqual(yic.classify("src/X.PY"), ("Python", "code"))
+        self.assertEqual(yic.classify("a.b.py"), ("Python", "code"))
+        self.assertIsNone(yic.classify("Makefile"))
+        self.assertIsNone(yic.classify("dir.py/Makefile"))
+        self.assertIsNone(yic.classify("notes.txt"))
+
+    def test_every_saved_folder_leaves_out_its_markup_and_only_its_markup(self):
+        for folder in SAVED_FOLDERS:
+            for ext in ("html", "htm", "css", "js"):
+                self.assertEqual(yic.exclusion_reason(f"{folder}/p.{ext}"), "saved or scraped content", f"{folder} {ext}")
+            self.assertIsNone(yic.exclusion_reason(f"{folder}/analysis.py"), folder)
+        self.assertIsNone(yic.exclusion_reason("src/p.html"))
+
+    def test_test_folders_and_file_names(self):
+        for path in ("test/a.py", "tests/a.py", "x/__tests__/a.ts", "a_test.go", "a.test.ts", "a.spec.js", "test_a.py"):
+            self.assertEqual(yic.classify(path)[1], "test", path)
+        for path in ("a.py", "latest/a.py", "contest.py", "x/test_data/a.py"):
+            self.assertEqual(yic.classify(path)[1], "code", path)
+
+    def test_exclusion_reasons(self):
+        for path, reason in (("node_modules/x.js", "dependencies and build output"), ("a.min.js", "minified files"),
+                             ("a-bundle.js", "minified files"), ("types.d.ts", "type declaration files"),
+                             ("x_pb2.py", "generated files"), ("src/generated/a.py", "generated files")):
+            self.assertEqual(yic.exclusion_reason(path), reason, path)
+        self.assertEqual(yic.exclusion_reason("data/a.py", ["data/*"]), "ignored by .year-in-code-ignore")
+        self.assertIsNone(yic.exclusion_reason("src/a.py", ["data/*"]))
+
+    def test_bots(self):
+        for name in ("dependabot[bot]", "renovate", "github-actions", "Copilot", "claude[bot]"):
+            self.assertTrue(yic.is_bot(name), name)
+        for name in ("Ada Lovelace", "Robot Ross"):
+            self.assertFalse(yic.is_bot(name), name)
+
+
+def snapshot(tmp, commits, year=2026, **kw):
+    return yic.build_report(make_repo(tmp, commits), year, **kw)
+
+
+class Thresholds(unittest.TestCase):
+    def counted(self, length):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = snapshot(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.js": "x" * length + "\n"}}])
+        return total(r["survive"]), r["excluded"]
+
+    def test_a_mean_line_of_300_characters_is_counted_and_301_is_minified(self):
+        self.assertEqual(self.counted(300), (1, []))
+        lines, excluded = self.counted(301)
+        self.assertEqual((lines, excluded), (0, [{"reason": "minified (very long lines)", "files": 1, "lines": 1}]))
+
+    def test_a_binary_file_is_listed_with_its_line_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = snapshot(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"b.js": b"\x00\x01\x02\nfoo\n\n"}}])
+        self.assertEqual((r["survive"], r["excluded"]), ([], [{"reason": "binary files", "files": 1, "lines": 2}]))
+
+    def test_a_file_in_an_ignored_comment_line_is_not_an_ignore_rule(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = snapshot(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {
+                ".year-in-code-ignore": "#*\n\n", "#note.py": "a = 1\n"}}])
+        self.assertEqual(total(r["survive"]), 1)
+
+    def test_exclusions_are_listed_largest_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = snapshot(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {
+                "app.js": "x" * 400 + "\n", "a/one.py": "a = 1\nb = 2\n", "a/two.py": "a = 1\nb = 2\n",
+                "node_modules/d.js": "1\n2\n3\n4\n5\n"}}])
+        self.assertEqual([e["reason"] for e in r["excluded"]],
+                         ["dependencies and build output", "duplicate files", "minified (very long lines)"])
+        self.assertEqual([e["lines"] for e in r["excluded"]], [5, 2, 1])
+
+
+class Counting(unittest.TestCase):
+    def test_churn_accumulates_by_language_kind_and_person(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = snapshot(tmp, [
+                {"date": "2026-02-01T10:00:00Z", "files": {"a.py": lines_of(3), "tests/t.py": "t = 1\n"}},
+                {"date": "2026-02-02T10:00:00Z", "files": {"a.py": lines_of(3).replace("x0 = 0", "y = 9") + "z = 1\n" + "w = 1\n"}},
+            ])
+        self.assertEqual(r["churn"], [
+            {"language": "Python", "kind": "code", "person": "Ada Lovelace", "added": 6, "removed": 1},
+            {"language": "Python", "kind": "test", "person": "Ada Lovelace", "added": 1, "removed": 0}])
+        self.assertEqual((r["months"][1]["added"], r["months"][1]["removed"]), (7, 1))
+        self.assertEqual(r["days"], ["2026-02-01", "2026-02-02"])
+
+    def test_the_month_with_most_commits_is_the_busiest_even_when_it_is_the_later_one(self):
+        commits = [{"date": f"{d}T10:00:00Z", "files": {"a.py": f"a = {i}\n"}} for i, d in enumerate(
+            ["2026-03-01", "2026-03-02", "2026-04-01", "2026-04-02", "2026-04-03"])]
+        with tempfile.TemporaryDirectory() as tmp:
+            r = snapshot(tmp, commits)
+        self.assertEqual(r["activity"]["busiest_month"], "2026-04")
+        self.assertEqual((r["months"][2]["commits"], r["months"][3]["commits"]), (2, 3))
+
+    def test_a_run_needs_consecutive_days(self):
+        commits = [{"date": f"{d}T10:00:00Z", "files": {"a.py": f"a = {i}\n"}}
+                   for i, d in enumerate(["2026-03-01", "2026-03-03", "2026-03-05"])]
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(snapshot(tmp, commits)["activity"]["longest_streak"], 1)
+
+    def test_people_are_listed_by_commits_then_name(self):
+        commits = [
+            {"date": "2026-02-01T10:00:00Z", "author": "Zed <z@example.org>", "files": {"a.py": "a = 1\n"}},
+            {"date": "2026-02-02T10:00:00Z", "author": "Zed <z@example.org>", "files": {"b.py": "b = 1\n"}},
+            {"date": "2026-03-02T10:00:00Z", "author": "Amy <a@example.org>", "files": {"c.py": "c = 1\n"}},
+            {"date": "2026-03-03T10:00:00Z", "author": "Bob <b@example.org>", "files": {"d.py": "d = 1\n"}},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            r = snapshot(tmp, commits)
+        self.assertEqual([(p["name"], p["commits"]) for p in r["people"]], [("Zed", 2), ("Amy", 1), ("Bob", 1)])
+
+    def test_started_in_year_is_false_for_all_years_and_for_an_older_repo(self):
+        commits = [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}]
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp, commits)
+            self.assertTrue(yic.build_report(repo, 2026)["started_in_year"])
+            self.assertFalse(yic.build_report(repo, "all")["started_in_year"])
+            self.assertFalse(yic.build_report(repo, 2027)["started_in_year"])
+
+    def test_all_years_has_one_row_of_months_and_counts_everything(self):
+        commits = [{"date": "2025-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}},
+                   {"date": "2026-02-01T10:00:00Z", "files": {"b.py": "b = 1\n"}}]
+        with tempfile.TemporaryDirectory() as tmp:
+            r = snapshot(tmp, commits, "all")
+        self.assertEqual(r["months"], [{"month": "all", "commits": 2, "active_days": 2, "added": 2, "removed": 0}])
+        self.assertEqual(r["activity"]["busiest_month"] in ("2025-02", "2026-02"), True)
+
+    def test_a_year_without_commits_is_all_zeros(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = snapshot(tmp, [{"date": "2025-06-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
+        self.assertEqual(r["activity"], {"commits": 0, "active_days": 0, "longest_streak": 0, "busiest_month": None})
+        self.assertEqual(r["months"][0], {"month": "2026-01", "commits": 0, "active_days": 0, "added": 0, "removed": 0})
+        self.assertEqual((r["ai_marker"], r["unmerged"], r["days"]), ({"commits": 0, "of": 0}, {"commits": 0}, []))
+
+    def test_a_repository_with_no_commits_reports_the_empty_shape(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            git(tmp, "init", "-q", "-b", "main")
+            r = yic.build_report(Path(tmp), 2026)
+        months = [{"month": f"2026-{m:02d}", "commits": 0, "active_days": 0, "added": 0, "removed": 0} for m in range(1, 13)]
+        self.assertEqual(r, {
+            "schema": 1, "year": 2026, "repo": {"name": Path(tmp).name, "remote": None, "branch": "main", "head": None},
+            "first_commit": None, "started_in_year": False, "months": months,
+            "activity": {"commits": 0, "active_days": 0, "longest_streak": 0, "busiest_month": None},
+            "days": [], "survive": [], "churn": [], "people": [], "ai_marker": {"commits": 0, "of": 0},
+            "unmerged": {"commits": 0},
+            "delivered": {"available": False, "prs_merged": None, "issues_closed": None, "releases": None},
+            "excluded": []})
+        self.assertEqual(yic.build_report(Path(tmp), "all")["months"],
+                         [{"month": "all", "commits": 0, "active_days": 0, "added": 0, "removed": 0}])
+
+
+class BranchAndRemote(unittest.TestCase):
+    def clone(self, tmp, branch="main"):
+        src = Path(tmp) / "src"
+        src.mkdir()
+        make_repo(src, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}], branch=branch)
+        dst = Path(tmp) / "dst"
+        subprocess.run(["git", "clone", "-q", str(src), str(dst)], check=True, capture_output=True)
+        return src, dst
+
+    def test_origin_head_is_the_branch_and_local_unpushed_work_is_unmerged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = self.clone(tmp)
+            self.assertEqual(yic.Repo(dst).branch(), ("origin/main", True))
+            make_repo_commit = {"date": "2026-03-01T10:00:00Z", "files": {"b.py": "b = 1\n"}}
+            env = {"GIT_AUTHOR_DATE": make_repo_commit["date"], "GIT_COMMITTER_DATE": make_repo_commit["date"],
+                   "GIT_AUTHOR_NAME": "Ada", "GIT_AUTHOR_EMAIL": "a@x", "GIT_COMMITTER_NAME": "Ada", "GIT_COMMITTER_EMAIL": "a@x"}
+            (dst / "b.py").write_text("b = 1\n")
+            git(dst, "add", "b.py")
+            git(dst, "commit", "-q", "-m", "local", env=env)
+            r = yic.build_report(dst, 2026)
+        self.assertEqual((r["repo"]["branch"], r["activity"]["commits"], r["unmerged"]["commits"]), ("origin/main", 1, 1))
+        self.assertEqual(r["repo"]["remote"], str(src))
+
+    def test_without_origin_head_the_order_is_origin_main_origin_master_main_master_checked_out(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, dst = self.clone(tmp)
+            git(dst, "remote", "set-head", "origin", "-d")
+            self.assertEqual(yic.Repo(dst).branch(), ("origin/main", False))
+        with tempfile.TemporaryDirectory() as tmp:
+            _, dst = self.clone(tmp, branch="master")
+            git(dst, "remote", "set-head", "origin", "-d")
+            self.assertEqual(yic.Repo(dst).branch(), ("origin/master", False))
+        with tempfile.TemporaryDirectory() as tmp:
+            make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}], branch="master")
+            self.assertEqual(yic.Repo(tmp).branch(), ("master", False))
+            git(tmp, "branch", "main")
+            self.assertEqual(yic.Repo(tmp).branch(), ("main", False))
+        with tempfile.TemporaryDirectory() as tmp:
+            make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}], branch="trunk")
+            self.assertEqual(yic.Repo(tmp).branch(), ("trunk", False))
+            git(tmp, "checkout", "-q", "--detach")
+            self.assertEqual(yic.Repo(tmp).branch(), ("HEAD", False))
+
+    def test_a_remote_url_loses_its_credentials(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
+            git(tmp, "remote", "add", "origin", "https://user:secret@github.com/o/r.git")
+            r = yic.build_report(Path(tmp), 2026)
+        self.assertEqual(r["repo"]["remote"], "https://github.com/o/r.git")
+        self.assertNotIn("secret", json.dumps(r))
+
+
+class GhAndDelivered(unittest.TestCase):
+    PR = ["pr", "list", "--state", "merged", "--limit", "1000", "--json", "mergedAt"]
+    ISSUE = ["issue", "list", "--state", "closed", "--limit", "1000", "--json", "closedAt,stateReason"]
+
+    def test_gh_is_asked_for_exactly_these_two_lists(self):
+        calls = []
+
+        def runner(path, args):
+            calls.append(args)
+            return "[]"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
+            d = yic.build_report(repo, 2026, use_gh=True, runner=runner)["delivered"]
+        self.assertEqual(calls, [self.PR, self.ISSUE])
+        self.assertEqual((d["available"], d["prs_merged"], d["issues_closed"]), (True, 0, 0))
+
+    def test_gh_is_off_unless_asked_for(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
+            d = yic.build_report(repo, 2026, runner=lambda *_: self.fail("gh must not run"))["delivered"]
+        self.assertFalse(d["available"])
+
+    def test_issues_closed_as_not_planned_are_left_out_and_the_rest_counted(self):
+        answers = {"pr": "[]", "issue": json.dumps([
+            {"closedAt": "2026-04-01T00:00:00Z", "stateReason": "COMPLETED"},
+            {"closedAt": "2026-04-02T00:00:00Z", "stateReason": "COMPLETED"},
+            {"closedAt": "2026-04-03T00:00:00Z", "stateReason": "NOT_PLANNED"}])}
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
+            d = yic.build_report(repo, 2026, use_gh=True, runner=lambda path, args: answers[args[0]])["delivered"]
+        self.assertEqual(d["issues_closed"], 2)
+
+    def test_run_gh_passes_what_it_was_given_and_returns_only_good_output(self):
+        with mock.patch.object(yic.subprocess, "run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout="[1]")
+            self.assertEqual(yic.run_gh("/r", ["pr", "list"]), "[1]")
+            run.assert_called_once_with(["gh", "pr", "list"], cwd="/r", capture_output=True, text=True, timeout=120)
+            run.return_value = mock.Mock(returncode=1, stdout="[1]")
+            self.assertIsNone(yic.run_gh("/r", ["pr", "list"]))
+            run.return_value = mock.Mock(returncode=2, stdout="[1]")
+            self.assertIsNone(yic.run_gh("/r", ["pr", "list"]))
+            run.side_effect = FileNotFoundError
+            self.assertIsNone(yic.run_gh("/r", ["pr", "list"]))
+            run.side_effect = subprocess.TimeoutExpired("gh", 120)
+            self.assertIsNone(yic.run_gh("/r", ["pr", "list"]))
+
+    def test_unreadable_gh_output_means_not_available(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
+            for answer in ("not json", "{}", '[{"x": 1}]'):
+                d = yic.build_report(repo, 2026, use_gh=True, runner=lambda p, a, answer=answer: answer)["delivered"]
+                self.assertFalse(d["available"], answer)
+
+
+
+
+# --- Markdown goldens ------------------------------------------------------
+
+FULL_REPORT = {
+    "schema": 1,
+    "year": 2026,
+    "repo": {
+        "name": "demo",
+        "remote": None,
+        "branch": "main",
+        "head": "abc"
+    },
+    "first_commit": "2026-01-05",
+    "started_in_year": True,
+    "months": [
+        {
+            "month": "2026-01",
+            "commits": 3,
+            "active_days": 2,
+            "added": 1200,
+            "removed": 30
+        },
+        {
+            "month": "2026-02",
+            "commits": 1,
+            "active_days": 1,
+            "added": 5,
+            "removed": 0
+        }
+    ],
+    "activity": {
+        "commits": 4,
+        "active_days": 3,
+        "longest_streak": 2,
+        "busiest_month": "2026-01"
+    },
+    "days": [],
+    "survive": [
+        {
+            "blob": "b1",
+            "language": "Python",
+            "kind": "code",
+            "person": "Ada Lovelace",
+            "lines": 1000
+        },
+        {
+            "blob": "b2",
+            "language": "Python",
+            "kind": "test",
+            "person": "Ada Lovelace",
+            "lines": 5
+        },
+        {
+            "blob": "b3",
+            "language": "Go",
+            "kind": "code",
+            "person": "dependabot[bot]",
+            "lines": 2
+        },
+        {
+            "blob": "b4",
+            "language": "Go",
+            "kind": "test",
+            "person": "Ada Lovelace",
+            "lines": 2000
+        }
+    ],
+    "churn": [
+        {
+            "language": "Python",
+            "kind": "code",
+            "person": "Ada Lovelace",
+            "added": 1100,
+            "removed": 30
+        },
+        {
+            "language": "Go",
+            "kind": "test",
+            "person": "Ada Lovelace",
+            "added": 100,
+            "removed": 0
+        },
+        {
+            "language": "Go",
+            "kind": "code",
+            "person": "dependabot[bot]",
+            "added": 5,
+            "removed": 0
+        }
+    ],
+    "people": [
+        {
+            "name": "Ada Lovelace",
+            "bot": False,
+            "commits": 3
+        },
+        {
+            "name": "dependabot[bot]",
+            "bot": True,
+            "commits": 1
+        }
+    ],
+    "ai_marker": {
+        "commits": 3,
+        "of": 4
+    },
+    "unmerged": {
+        "commits": 2
+    },
+    "delivered": {
+        "available": True,
+        "prs_merged": 7,
+        "issues_closed": 1234,
+        "releases": 2
+    },
+    "excluded": [
+        {
+            "reason": "minified (very long lines)",
+            "files": 1,
+            "lines": 1
+        },
+        {
+            "reason": "dependencies and build output",
+            "files": 4,
+            "lines": 5000
+        }
+    ]
+}
+
+SPARSE_REPORT = {
+    "schema": 1,
+    "year": 2026,
+    "repo": {
+        "name": "demo",
+        "remote": None,
+        "branch": "main",
+        "head": "abc"
+    },
+    "first_commit": "2026-01-05",
+    "started_in_year": False,
+    "months": [
+        {
+            "month": "2026-01",
+            "commits": 3,
+            "active_days": 2,
+            "added": 1200,
+            "removed": 30
+        },
+        {
+            "month": "2026-02",
+            "commits": 1,
+            "active_days": 1,
+            "added": 5,
+            "removed": 0
+        }
+    ],
+    "activity": {
+        "commits": 4,
+        "active_days": 3,
+        "longest_streak": 2,
+        "busiest_month": "2026-01"
+    },
+    "days": [],
+    "survive": [
+        {
+            "blob": "b1",
+            "language": "Python",
+            "kind": "code",
+            "person": "Ada Lovelace",
+            "lines": 3
+        }
+    ],
+    "churn": [],
+    "people": [
+        {
+            "name": "Ada Lovelace",
+            "bot": False,
+            "commits": 4
+        }
+    ],
+    "ai_marker": {
+        "commits": 3,
+        "of": 4
+    },
+    "unmerged": {
+        "commits": 0
+    },
+    "delivered": {
+        "available": False,
+        "prs_merged": None,
+        "issues_closed": None,
+        "releases": 0
+    },
+    "excluded": []
+}
+
+FULL_MARKDOWN = (
+    '# Year in code: demo, 2026\n'
+    '\n'
+    '## Highlights\n'
+    '\n'
+    '- **Lines that survive:** 3,007 non-blank lines written in 2026 are still on `main` (1,002 code, 2,005 tests).\n'
+    '- **Activity:** 4 commits on 3 days; longest run 2 days in a row; busiest month 2026-01.\n'
+    '- **Churn:** 1,205 lines added and 30 removed. This overstates the work: every rewrite counts again.\n'
+    '- **New repository:** first committed on 2026-01-05.\n'
+    '- **AI marker:** 3 of 4 commits carry an AI co-author trailer in their message. That marks the commit, not who typed the code.\n'
+    '- **Not on the branch:** 2 commits on other branches, not counted above.\n'
+    '\n'
+    '## By month\n'
+    '\n'
+    '| Month | Commits | Active days | Added | Removed |\n'
+    '|---|---:|---:|---:|---:|\n'
+    '| 2026-01 | 3 | 2 | 1,200 | 30 |\n'
+    '| 2026-02 | 1 | 1 | 5 | 0 |\n'
+    '\n'
+    '## By language\n'
+    '\n'
+    '| Language | Surviving code | Surviving tests | Added | Removed |\n'
+    '|---|---:|---:|---:|---:|\n'
+    '| Go | 2 | 2,000 | 105 | 0 |\n'
+    '| Python | 1,000 | 5 | 1,100 | 30 |\n'
+    '\n'
+    '## People\n'
+    '\n'
+    '| Person | Commits | Surviving lines | Added | Removed |\n'
+    '|---|---:|---:|---:|---:|\n'
+    '| Ada Lovelace | 3 | 3,005 | 1,200 | 30 |\n'
+    '| dependabot[bot] (bot) | 1 | 2 | 5 | 0 |\n'
+    '\n'
+    '## Delivered\n'
+    '\n'
+    '- Pull requests merged: 7\n'
+    '- Issues closed as completed: 1,234\n'
+    '- Tags made: 2\n'
+    '\n'
+    '## Left out\n'
+    '\n'
+    'Counted as of the branch tip. Documentation, data and other files that are not code are not counted at all.\n'
+    '\n'
+    '| Reason | Files | Lines |\n'
+    '|---|---:|---:|\n'
+    '| minified (very long lines) | 1 | 1 |\n'
+    '| dependencies and build output | 4 | 5,000 |\n'
+)
+
+SPARSE_MARKDOWN = (
+    '# Year in code: demo, 2026\n'
+    '\n'
+    '## Highlights\n'
+    '\n'
+    '- **Lines that survive:** 3 non-blank lines written in 2026 are still on `main` (3 code, 0 tests).\n'
+    '- **Activity:** 4 commits on 3 days; longest run 2 days in a row; busiest month 2026-01.\n'
+    '- **Churn:** 0 lines added and 0 removed. This overstates the work: every rewrite counts again.\n'
+    '- **AI marker:** 3 of 4 commits carry an AI co-author trailer in their message. That marks the commit, not who typed the code.\n'
+    '\n'
+    '## By month\n'
+    '\n'
+    '| Month | Commits | Active days | Added | Removed |\n'
+    '|---|---:|---:|---:|---:|\n'
+    '| 2026-01 | 3 | 2 | 1,200 | 30 |\n'
+    '| 2026-02 | 1 | 1 | 5 | 0 |\n'
+    '\n'
+    '## By language\n'
+    '\n'
+    '| Language | Surviving code | Surviving tests | Added | Removed |\n'
+    '|---|---:|---:|---:|---:|\n'
+    '| Python | 3 | 0 | 0 | 0 |\n'
+    '\n'
+    '## People\n'
+    '\n'
+    '| Person | Commits | Surviving lines | Added | Removed |\n'
+    '|---|---:|---:|---:|---:|\n'
+    '| Ada Lovelace | 4 | 3 | 0 | 0 |\n'
+    '\n'
+    '## Delivered\n'
+    '\n'
+    '- Pull requests and issues: not available (`gh` was off or not signed in for this repository).\n'
+    '- Tags made: 0\n'
+    '\n'
+    '## Left out\n'
+    '\n'
+    'Counted as of the branch tip. Documentation, data and other files that are not code are not counted at all.\n'
+    '\n'
+    'Nothing code-like was left out.\n'
+)
+
+
+class Markdown(unittest.TestCase):
+    def test_a_full_report(self):
+        self.assertEqual(yic.render_markdown(FULL_REPORT), FULL_MARKDOWN)
+
+    def test_a_sparse_report(self):
+        self.assertEqual(yic.render_markdown(SPARSE_REPORT), SPARSE_MARKDOWN)
+
+    def test_no_commits(self):
+        none = dict(SPARSE_REPORT, year=2024, activity={"commits": 0, "active_days": 0, "longest_streak": 0, "busiest_month": None})
+        self.assertEqual(yic.render_markdown(none), "# Year in code: demo, 2024\n\nNo commits in 2024.\nThe first commit was on 2026-01-05.\n")
+        none = dict(none, year="all", first_commit=None)
+        self.assertEqual(yic.render_markdown(none), "# Year in code: demo, all years\n\nNo commits.\n")
+
+
+class Cli(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        (self.dir / "r").mkdir()
+        self.repo = make_repo(self.dir / "r", [{"date": f"{datetime.datetime.now(datetime.timezone.utc).year}-01-02T10:00:00Z",
+                                                "files": {"a.py": "a = 1\n"}}])
+        fake = self.dir / "bin"
+        fake.mkdir()
+        gh = fake / "gh"
+        gh.write_text('#!/bin/sh\ncase "$1" in\n  pr) echo \'[{"mergedAt":"%s-03-01T10:00:00Z"}]\';;\n'
+                      '  issue) echo \'[]\';;\nesac\n' % datetime.datetime.now(datetime.timezone.utc).year)
+        gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
+        self.env = dict(os.environ, PATH=f"{fake}:{os.environ['PATH']}")
+
+    def run_cli(self, *args, cwd=None):
+        return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, cwd=cwd, env=self.env)
+
+    def test_the_year_defaults_to_this_year_and_the_repo_to_the_current_folder(self):
+        done = self.run_cli("--no-gh", cwd=self.repo)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout)["year"], datetime.datetime.now(datetime.timezone.utc).year)
+
+    def test_gh_is_used_unless_told_not_to(self):
+        used = json.loads(self.run_cli("--repo", str(self.repo)).stdout)["delivered"]
+        self.assertEqual((used["available"], used["prs_merged"], used["issues_closed"]), (True, 1, 0))
+        skipped = json.loads(self.run_cli("--repo", str(self.repo), "--no-gh").stdout)["delivered"]
+        self.assertFalse(skipped["available"])
+
+    def test_a_folder_that_is_not_a_repository_is_refused(self):
+        done = self.run_cli("--repo", str(self.dir / "bin"))
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("is not a git repository", done.stderr)
+
+    def test_asking_for_a_file_prints_nothing_to_stdout(self):
+        for flag in ("--json", "--markdown"):
+            done = self.run_cli("--repo", str(self.repo), "--no-gh", flag, str(self.dir / "out.txt"))
+            self.assertEqual((done.returncode, done.stdout), (0, ""), flag)
+            self.assertTrue((self.dir / "out.txt").read_text())
+            (self.dir / "out.txt").unlink()
 
 
 if __name__ == "__main__":
