@@ -36,7 +36,10 @@ def make_repo(tmp, commits, branch="main"):
     for c in commits:
         side = c.get("branch")
         if side:
-            git(repo, "checkout", "-q", "-B", side)
+            if git(repo, "rev-parse", "--verify", "-q", side, check=False).strip():
+                git(repo, "checkout", "-q", side)
+            else:
+                git(repo, "checkout", "-q", "-b", side)
         for path, body in c["files"].items():
             f = repo / path
             if body is None:
@@ -218,11 +221,129 @@ class ChurnAndActivity(unittest.TestCase):
         r = self.report([{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
         self.assertNotIn("@", json.dumps(r))
 
+    def test_without_origin_head_prefers_main_over_a_checked_out_feature_branch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}},
+                                   {"date": "2026-02-02T10:00:00Z", "files": {"b.py": "b = 1\n"}, "branch": "feature"}])
+            git(repo, "checkout", "-q", "feature")
+            r = yic.build_report(repo, 2026)
+        self.assertEqual(r["repo"]["branch"], "main")
+        self.assertEqual(r["activity"]["commits"], 1)
+        self.assertEqual(r["unmerged"]["commits"], 1)
+
     def test_no_origin_falls_back_to_the_current_branch(self):
         r = self.report([{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}], branch="trunk")
         self.assertEqual(r["repo"]["branch"], "trunk")
         self.assertIsNone(r["repo"]["remote"])
         self.assertRegex(r["repo"]["head"], r"^[0-9a-f]{40}$")
+
+
+TAG_ENV = {"GIT_COMMITTER_NAME": "Ada", "GIT_COMMITTER_EMAIL": "ada@example.org"}
+
+
+class AiMarkerUnmergedDelivered(unittest.TestCase):
+    def test_ai_marker_counts_co_author_trailers_in_the_year(self):
+        marked = ["x\n\nCo-Authored-By: Claude Opus 5 <noreply@anthropic.com>",
+                  "x\n\nCo-authored-by: Codex <a@b.example>", "x\n\nCo-Authored-By: GitHub Copilot <c@d.example>",
+                  "x\n\nCo-Authored-By: Cursor Agent <e@f.example>", "x\n\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)"]
+        commits = [{"date": f"2026-02-0{i + 1}T10:00:00Z", "message": m, "files": {f"f{i}.py": "a = 1\n"}}
+                   for i, m in enumerate(marked)]
+        commits += [{"date": "2026-03-01T10:00:00Z", "message": "plain", "files": {"p.py": "a = 1\n"}},
+                    {"date": "2025-03-01T10:00:00Z", "message": "Co-Authored-By: Claude <n@a.example>", "files": {"q.py": "a = 1\n"}}]
+        with tempfile.TemporaryDirectory() as tmp:
+            r = yic.build_report(make_repo(tmp, commits), 2026)
+        self.assertEqual(r["ai_marker"], {"commits": 5, "of": 6})
+
+    def test_unmerged_branch_commits_are_listed_not_counted(self):
+        commits = [
+            {"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}},
+            {"date": "2026-02-02T10:00:00Z", "files": {"b.py": "b = 1\n"}, "branch": "feature"},
+            {"date": "2026-02-03T10:00:00Z", "files": {"c.py": "c = 1\n"}, "branch": "feature"},
+            {"date": "2025-02-03T10:00:00Z", "files": {"d.py": "d = 1\n"}, "branch": "feature"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            r = yic.build_report(make_repo(tmp, commits), 2026)
+        self.assertEqual(r["unmerged"], {"commits": 2})
+        self.assertEqual(r["activity"]["commits"], 1)
+
+    def test_releases_are_the_tags_made_in_the_year(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
+            git(repo, "tag", "-a", "v1", "-m", "v1", env=dict(TAG_ENV, GIT_COMMITTER_DATE="2025-12-31T23:00:00Z"))
+            git(repo, "tag", "-a", "v2", "-m", "v2", env=dict(TAG_ENV, GIT_COMMITTER_DATE="2026-06-01T10:00:00Z"))
+            r = yic.build_report(repo, 2026)
+        self.assertEqual(r["delivered"], {"available": False, "prs_merged": None, "issues_closed": None, "releases": 1})
+
+    def gh_runner(self, answers):
+        def run(repo, args):
+            return answers.get(args[0])
+        return run
+
+    def delivered(self, runner):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
+            return yic.build_report(repo, 2026, use_gh=True, runner=runner)["delivered"]
+
+    def test_delivered_parses_gh_json(self):
+        d = self.delivered(self.gh_runner({
+            "pr": json.dumps([{"mergedAt": "2026-03-01T10:00:00Z"}, {"mergedAt": "2025-12-31T23:59:59Z"}]),
+            "issue": json.dumps([{"closedAt": "2026-04-01T00:00:00Z", "stateReason": "COMPLETED"},
+                                 {"closedAt": "2026-04-02T00:00:00Z", "stateReason": "NOT_PLANNED"},
+                                 {"closedAt": "2025-01-01T00:00:00Z", "stateReason": "COMPLETED"}])}))
+        self.assertEqual((d["available"], d["prs_merged"], d["issues_closed"]), (True, 1, 1))
+
+    def test_delivered_not_available_when_gh_fails(self):
+        d = self.delivered(self.gh_runner({}))
+        self.assertEqual((d["available"], d["prs_merged"], d["issues_closed"]), (False, None, None))
+
+    def test_delivered_not_available_with_no_gh_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
+            r = yic.build_report(repo, 2026, use_gh=False, runner=lambda *_: self.fail("gh must not run"))
+        self.assertFalse(r["delivered"]["available"])
+
+
+class Output(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        folder = Path(self.tmp.name) / "r"
+        folder.mkdir()
+        self.repo = make_repo(folder, [
+            {"date": "2026-02-01T10:00:00Z", "message": "x\n\nCo-Authored-By: Claude <n@a.example>",
+             "files": {"a.py": lines_of(4), "tests/t.py": "t = 1\n", "node_modules/d.js": "var d;\n"}}])
+
+    def test_markdown_has_its_sections_and_no_email(self):
+        md = yic.render_markdown(yic.build_report(self.repo, 2026))
+        for heading in ("# Year in code: r, 2026", "## Highlights", "## By month", "## By language",
+                        "## People", "## Delivered", "## Left out"):
+            self.assertIn(heading, md)
+        self.assertNotIn("@", md)
+        self.assertIn("trailer", md)
+        self.assertIn("overstates", md)
+
+    def test_markdown_for_a_year_with_no_activity_says_so(self):
+        md = yic.render_markdown(yic.build_report(self.repo, 2024))
+        self.assertIn("No commits in 2024", md)
+
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, str(SCRIPT), "--repo", str(self.repo), "--no-gh", *args],
+                              capture_output=True, text=True)
+
+    def test_cli_prints_json_to_stdout_by_default(self):
+        done = self.run_cli("--year", "2026")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout)["year"], 2026)
+
+    def test_cli_writes_json_and_markdown_files(self):
+        out = Path(self.tmp.name)
+        done = self.run_cli("--year", "all", "--json", str(out / "r.json"), "--markdown", str(out / "r.md"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads((out / "r.json").read_text())["year"], "all")
+        self.assertTrue((out / "r.md").read_text().startswith("# Year in code"))
+
+    def test_cli_rejects_a_year_that_is_not_a_number_or_all(self):
+        self.assertNotEqual(self.run_cli("--year", "soon").returncode, 0)
 
 
 if __name__ == "__main__":

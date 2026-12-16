@@ -8,12 +8,15 @@ workspace-wide report depends on.
     year_in_code.py [--repo PATH] [--year N|all] [--json FILE] [--markdown FILE] [--no-gh]
 """
 
+import argparse
 import calendar
 import collections
 import datetime as dt
 import fnmatch
+import json
 import re
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -112,12 +115,16 @@ class Repo:
         return self.git(*args).decode("utf-8", "replace")
 
     def branch(self) -> tuple[str, bool]:
-        """The branch the report reads, and whether it is the remote's default."""
+        """The branch the report reads, and whether it is the remote's default: origin/HEAD, else
+        main or master, else the one checked out."""
         ref = self.text("symbolic-ref", "-q", "refs/remotes/origin/HEAD").strip()
         if ref.startswith("refs/remotes/"):
             name = ref[len("refs/remotes/"):]
             if self.text("rev-parse", "--verify", "-q", name).strip():
                 return name, True
+        for name in ("origin/main", "origin/master", "main", "master"):
+            if self.text("rev-parse", "--verify", "-q", name).strip():
+                return name, False
         current = self.text("symbolic-ref", "-q", "--short", "HEAD").strip()
         return (current or "HEAD"), False
 
@@ -277,8 +284,71 @@ def _longest_streak(days) -> int:
     return best
 
 
-def build_report(repo_path, year) -> dict:
-    """The JSON report for one repository: `year` is an int or "all"."""
+_AI_TRAILER = re.compile(r"co-authored-by:.*(claude|codex|copilot|cursor)|generated with.*claude", re.I)
+
+
+def ai_marker(repo: Repo, branch: str, window) -> dict:
+    """Commits in the window whose message carries an AI co-author trailer, out of all of them."""
+    out = repo.text("log", branch, "--no-merges", "--format=%at%x00%B%x01")
+    marked = total = 0
+    for chunk in out.split("\x01"):
+        at, _, body = chunk.strip().partition("\x00")
+        if not at.isdigit() or not _in(window, int(at)):
+            continue
+        total += 1
+        marked += bool(_AI_TRAILER.search(body))
+    return {"commits": marked, "of": total}
+
+
+def unmerged(repo: Repo, branch: str, window) -> dict:
+    """Commits in the window on other branches that the report's branch does not have."""
+    out = repo.text("log", "--branches", "--remotes", "--not", branch, "--no-merges", "--format=%at")
+    return {"commits": sum(1 for t in out.split() if t.isdigit() and _in(window, int(t)))}
+
+
+def releases(repo: Repo, window) -> int:
+    """Tags made in the window (annotated tags by tag date, others by commit date)."""
+    out = repo.text("for-each-ref", "refs/tags", "--format=%(creatordate:unix)")
+    return sum(1 for t in out.split() if t.isdigit() and _in(window, int(t)))
+
+
+def run_gh(repo_path, args):
+    """Output of `gh <args>` run inside the repository, or None when it cannot be had."""
+    try:
+        done = subprocess.run(["gh", *args], cwd=str(repo_path), capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def _epoch(stamp: str) -> int:
+    return int(dt.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp())
+
+
+def delivered(repo: Repo, window, use_gh: bool, runner=None) -> dict:
+    """Pull requests merged and issues closed (completed, not "not planned") in the window, from
+    `gh` when it works, and tags made in the window from git."""
+    result = {"available": False, "prs_merged": None, "issues_closed": None,
+              "releases": releases(repo, window)}
+    if not use_gh:
+        return result
+    runner = runner or run_gh
+    prs = runner(repo.path, ["pr", "list", "--state", "merged", "--limit", "1000", "--json", "mergedAt"])
+    issues = runner(repo.path, ["issue", "list", "--state", "closed", "--limit", "1000",
+                                "--json", "closedAt,stateReason"])
+    try:
+        merged = [_epoch(p["mergedAt"]) for p in json.loads(prs)]
+        closed = [_epoch(i["closedAt"]) for i in json.loads(issues) if i.get("stateReason") != "NOT_PLANNED"]
+    except (TypeError, ValueError, KeyError):
+        return result
+    result.update(available=True, prs_merged=sum(_in(window, t) for t in merged),
+                  issues_closed=sum(_in(window, t) for t in closed))
+    return result
+
+
+def build_report(repo_path, year, use_gh: bool = False, runner=None) -> dict:
+    """The JSON report for one repository: `year` is an int or "all"; `gh` is asked for pull
+    requests and issues only when `use_gh` is set."""
     repo = Repo(repo_path)
     report = {
         "schema": SCHEMA, "year": year,
@@ -338,4 +408,125 @@ def build_report(repo_path, year) -> dict:
     report["churn"] = [{"language": lg, "kind": kd, "person": p, "added": a, "removed": r}
                        for (lg, kd, p), (a, r) in sorted(churn.items())]
     report["survive"], report["excluded"] = surviving(repo, branch, window)
+    report["ai_marker"] = ai_marker(repo, branch, window)
+    report["unmerged"] = unmerged(repo, branch, window)
+    report["delivered"] = delivered(repo, window, use_gh, runner)
     return report
+
+
+def _n(value) -> str:
+    return f"{value:,}"
+
+
+def _table(head, rows) -> list[str]:
+    lines = ["| " + " | ".join(head) + " |", "|" + "|".join("---" if i == 0 else "---:" for i in range(len(head))) + "|"]
+    lines += ["| " + " | ".join(str(c) for c in row) + " |" for row in rows]
+    return lines
+
+
+def render_markdown(report: dict) -> str:
+    """The report as a Markdown section: facts and tables, no story."""
+    year = report["year"]
+    label = "all years" if year == "all" else str(year)
+    out = [f"# Year in code: {report['repo']['name']}, {label}", ""]
+    act = report["activity"]
+    if act["commits"] == 0:
+        out.append(f"No commits in {label}." if year != "all" else "No commits.")
+        if report["first_commit"]:
+            out.append(f"The first commit was on {report['first_commit']}.")
+        return "\n".join(out) + "\n"
+
+    survive, churn = report["survive"], report["churn"]
+    code = sum(r["lines"] for r in survive if r["kind"] == "code")
+    tests = sum(r["lines"] for r in survive if r["kind"] == "test")
+    added = sum(r["added"] for r in churn)
+    removed = sum(r["removed"] for r in churn)
+    marker = report["ai_marker"]
+    out += ["## Highlights", ""]
+    out.append(f"- **Lines that survive:** {_n(code + tests)} non-blank lines written in {label} are still on "
+               f"`{report['repo']['branch']}` ({_n(code)} code, {_n(tests)} tests).")
+    out.append(f"- **Activity:** {_n(act['commits'])} commits on {_n(act['active_days'])} days; longest run "
+               f"{act['longest_streak']} days in a row; busiest month {act['busiest_month']}.")
+    out.append(f"- **Churn:** {_n(added)} lines added and {_n(removed)} removed. This overstates the work: "
+               "every rewrite counts again.")
+    if report["started_in_year"]:
+        out.append(f"- **New repository:** first committed on {report['first_commit']}.")
+    out.append(f"- **AI marker:** {_n(marker['commits'])} of {_n(marker['of'])} commits carry an AI co-author "
+               "trailer in their message. That marks the commit, not who typed the code.")
+    if report["unmerged"]["commits"]:
+        out.append(f"- **Not on the branch:** {_n(report['unmerged']['commits'])} commits on other branches, not counted above.")
+
+    out += ["", "## By month", ""]
+    out += _table(["Month", "Commits", "Active days", "Added", "Removed"],
+                  [[m["month"], _n(m["commits"]), _n(m["active_days"]), _n(m["added"]), _n(m["removed"])]
+                   for m in report["months"]])
+
+    languages = sorted({r["language"] for r in survive} | {r["language"] for r in churn})
+    def by(rows, language, key, kind=None):
+        return sum(r[key] for r in rows if r["language"] == language and (kind is None or r["kind"] == kind))
+    rows = [[lg, _n(by(survive, lg, "lines", "code")), _n(by(survive, lg, "lines", "test")),
+             _n(by(churn, lg, "added")), _n(by(churn, lg, "removed"))] for lg in languages]
+    rows.sort(key=lambda r: -int(r[1].replace(",", "")) - int(r[2].replace(",", "")))
+    out += ["", "## By language", ""]
+    out += _table(["Language", "Surviving code", "Surviving tests", "Added", "Removed"], rows)
+
+    out += ["", "## People", ""]
+    people = []
+    for p in report["people"]:
+        lines = sum(r["lines"] for r in survive if r["person"] == p["name"])
+        a = sum(r["added"] for r in churn if r["person"] == p["name"])
+        d = sum(r["removed"] for r in churn if r["person"] == p["name"])
+        people.append([p["name"] + (" (bot)" if p["bot"] else ""), _n(p["commits"]), _n(lines), _n(a), _n(d)])
+    out += _table(["Person", "Commits", "Surviving lines", "Added", "Removed"], people)
+
+    out += ["", "## Delivered", ""]
+    dl = report["delivered"]
+    if dl["available"]:
+        out.append(f"- Pull requests merged: {_n(dl['prs_merged'])}")
+        out.append(f"- Issues closed as completed: {_n(dl['issues_closed'])}")
+    else:
+        out.append("- Pull requests and issues: not available (`gh` was off or not signed in for this repository).")
+    out.append(f"- Tags made: {_n(dl['releases'])}")
+
+    out += ["", "## Left out", "",
+            "Counted as of the branch tip. Documentation, data and other files that are not code are not counted at all.", ""]
+    if report["excluded"]:
+        out += _table(["Reason", "Files", "Lines"], [[e["reason"], _n(e["files"]), _n(e["lines"])] for e in report["excluded"]])
+    else:
+        out.append("Nothing code-like was left out.")
+    return "\n".join(out) + "\n"
+
+
+def _year_arg(value: str):
+    if value == "all":
+        return "all"
+    try:
+        return int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a year or 'all'")
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="One repository's year of coding work. Reads only.")
+    ap.add_argument("--repo", default=".", help="the repository (default: the current folder)")
+    ap.add_argument("--year", type=_year_arg, default=dt.datetime.now(dt.timezone.utc).year,
+                    help="a calendar year, or 'all' (default: this year)")
+    ap.add_argument("--json", metavar="FILE", help="write the JSON report here")
+    ap.add_argument("--markdown", metavar="FILE", help="write the Markdown report here")
+    ap.add_argument("--no-gh", action="store_true", help="do not ask gh for pull requests and issues")
+    args = ap.parse_args(argv)
+    if not (Path(args.repo) / ".git").exists() and not subprocess.run(
+            ["git", "-C", args.repo, "rev-parse", "--git-dir"], capture_output=True).returncode == 0:
+        ap.error(f"{args.repo} is not a git repository")
+    report = build_report(Path(args.repo).resolve(), args.year, use_gh=not args.no_gh)
+    if args.json:
+        Path(args.json).write_text(json.dumps(report, indent=2) + "\n")
+    if args.markdown:
+        Path(args.markdown).write_text(render_markdown(report))
+    if not args.json and not args.markdown:
+        print(json.dumps(report, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
