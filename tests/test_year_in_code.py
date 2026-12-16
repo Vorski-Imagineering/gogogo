@@ -383,6 +383,7 @@ class Tables(unittest.TestCase):
                 self.assertEqual(yic.exclusion_reason(f"{folder}/p.{ext}"), "saved or scraped content", f"{folder} {ext}")
             self.assertIsNone(yic.exclusion_reason(f"{folder}/analysis.py"), folder)
         self.assertIsNone(yic.exclusion_reason("src/p.html"))
+        self.assertEqual(yic.exclusion_reason("src/deep/research/p.html"), "saved or scraped content")
 
     def test_test_folders_and_file_names(self):
         for path in ("test/a.py", "tests/a.py", "x/__tests__/a.ts", "a_test.go", "a.test.ts", "a.spec.js", "test_a.py"):
@@ -424,6 +425,48 @@ class Thresholds(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             r = snapshot(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"b.js": b"\x00\x01\x02\nfoo\n\n"}}])
         self.assertEqual((r["survive"], r["excluded"]), ([], [{"reason": "binary files", "files": 1, "lines": 2}]))
+
+    def test_a_binary_file_does_not_stop_the_files_after_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = snapshot(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {
+                "a.js": b"\x00\x01\n", "b.py": "a = 1\nb = 2\n", "c.py": "c = 1\n"}}])
+        self.assertEqual(total(r["survive"]), 3)
+        self.assertEqual(r["excluded"], [{"reason": "binary files", "files": 1, "lines": 1}])
+
+    def test_the_mean_line_length_is_over_all_lines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = snapshot(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {
+                "even.js": ("x" * 200 + "\n") * 3, "skewed.js": "y" * 1000 + "\nz\nz\n"}}])
+        self.assertEqual(total(r["survive"]), 3)
+        self.assertEqual(r["excluded"], [{"reason": "minified (very long lines)", "files": 1, "lines": 3}])
+
+    def test_each_excluded_file_adds_to_its_reason(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = snapshot(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {
+                "node_modules/a.js": "1\n2\n", "node_modules/b.js": "3\n"}}])
+        self.assertEqual(r["excluded"], [{"reason": "dependencies and build output", "files": 2, "lines": 3}])
+
+    def test_symlinks_are_skipped_and_executables_counted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"b.py": "b = 1\n", "c.py": "c = 1\n"}}])
+            (repo / "a_link.py").symlink_to("b.py")
+            git(repo, "add", "a_link.py")
+            git(repo, "update-index", "--chmod=+x", "c.py")
+            git(repo, "-c", "user.name=A", "-c", "user.email=a@x", "commit", "-q", "-m", "x",
+                env={"GIT_AUTHOR_DATE": "2026-02-02T10:00:00Z", "GIT_COMMITTER_DATE": "2026-02-02T10:00:00Z"})
+            r = yic.build_report(repo, 2026)
+        self.assertEqual(total(r["survive"]), 2)
+
+    def test_an_ignore_file_that_is_not_utf8_is_still_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = snapshot(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {
+                ".year-in-code-ignore": b"# caf\xe9\ndata/*\n", "data/x.py": "a = 1\n", "a.py": "a = 1\nb = 2\n"}}])
+        self.assertEqual(total(r["survive"]), 2)
+
+    def test_an_excluded_file_that_is_not_utf8_is_still_sized(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = snapshot(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"node_modules/b.js": b"\xff\xfe\nx\n"}}])
+        self.assertEqual(r["excluded"], [{"reason": "dependencies and build output", "files": 1, "lines": 2}])
 
     def test_a_file_in_an_ignored_comment_line_is_not_an_ignore_rule(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -478,6 +521,24 @@ class Counting(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             r = snapshot(tmp, commits)
         self.assertEqual([(p["name"], p["commits"]) for p in r["people"]], [("Zed", 2), ("Amy", 1), ("Bob", 1)])
+
+    def test_commits_outside_the_year_do_not_hide_the_ones_inside_it(self):
+        commits = [{"date": "2025-06-01T10:00:00Z", "files": {"a.py": "a = 1\n"}},
+                   {"date": "2026-06-01T10:00:00Z", "files": {"b.py": "b = 1\n"}},
+                   {"date": "2027-02-01T10:00:00Z", "files": {"c.py": "c = 1\n", "d.py": "d = 1\n"}}]
+        with tempfile.TemporaryDirectory() as tmp:
+            r = snapshot(tmp, commits)
+        self.assertEqual((r["activity"]["commits"], total(r["churn"], "added"), total(r["survive"])), (1, 1, 1))
+
+    def test_files_that_are_not_code_do_not_hide_the_code_after_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = snapshot(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"README.md": "# x\n", "src/a.py": "a = 1\n"}}])
+        self.assertEqual(total(r["churn"], "added"), 1)
+
+    def test_a_name_with_a_tab_in_it_is_kept_whole(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = snapshot(tmp, [{"date": "2026-02-01T10:00:00Z", "author": "Ada\tLovelace <a@x.example>", "files": {"a.py": "a = 1\n"}}])
+        self.assertEqual([p["name"] for p in r["people"]], ["Ada\tLovelace"])
 
     def test_started_in_year_is_false_for_all_years_and_for_an_older_repo(self):
         commits = [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}]
@@ -557,6 +618,11 @@ class BranchAndRemote(unittest.TestCase):
             git(tmp, "branch", "main")
             self.assertEqual(yic.Repo(tmp).branch(), ("main", False))
         with tempfile.TemporaryDirectory() as tmp:
+            make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}},
+                            {"date": "2026-02-02T10:00:00Z", "files": {"b.py": "b = 1\n"}, "branch": "feature"}], branch="master")
+            git(tmp, "checkout", "-q", "feature")
+            self.assertEqual(yic.Repo(tmp).branch(), ("master", False))
+        with tempfile.TemporaryDirectory() as tmp:
             make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}], branch="trunk")
             self.assertEqual(yic.Repo(tmp).branch(), ("trunk", False))
             git(tmp, "checkout", "-q", "--detach")
@@ -616,6 +682,13 @@ class GhAndDelivered(unittest.TestCase):
             self.assertIsNone(yic.run_gh("/r", ["pr", "list"]))
             run.side_effect = subprocess.TimeoutExpired("gh", 120)
             self.assertIsNone(yic.run_gh("/r", ["pr", "list"]))
+
+    def test_each_answer_must_be_a_list(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
+            for prs, issues in (("{}", "[]"), ("[]", "{}")):
+                d = yic.build_report(repo, 2026, use_gh=True, runner=lambda p, a, prs=prs, issues=issues: prs if a[0] == "pr" else issues)["delivered"]
+                self.assertFalse(d["available"], (prs, issues))
 
     def test_unreadable_gh_output_means_not_available(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -691,6 +764,13 @@ FULL_REPORT = {
             "kind": "test",
             "person": "Ada Lovelace",
             "lines": 2000
+        },
+        {
+            "blob": "b5",
+            "language": "Ruby",
+            "kind": "code",
+            "person": "Ada Lovelace",
+            "lines": 3000
         }
     ],
     "churn": [
@@ -713,6 +793,13 @@ FULL_REPORT = {
             "kind": "code",
             "person": "dependabot[bot]",
             "added": 5,
+            "removed": 0
+        },
+        {
+            "language": "Ruby",
+            "kind": "code",
+            "person": "Ada Lovelace",
+            "added": 10,
             "removed": 0
         }
     ],
@@ -827,9 +914,9 @@ FULL_MARKDOWN = (
     '\n'
     '## Highlights\n'
     '\n'
-    '- **Lines that survive:** 3,007 non-blank lines written in 2026 are still on `main` (1,002 code, 2,005 tests).\n'
+    '- **Lines that survive:** 6,007 non-blank lines written in 2026 are still on `main` (4,002 code, 2,005 tests).\n'
     '- **Activity:** 4 commits on 3 days; longest run 2 days in a row; busiest month 2026-01.\n'
-    '- **Churn:** 1,205 lines added and 30 removed. This overstates the work: every rewrite counts again.\n'
+    '- **Churn:** 1,215 lines added and 30 removed. This overstates the work: every rewrite counts again.\n'
     '- **New repository:** first committed on 2026-01-05.\n'
     '- **AI marker:** 3 of 4 commits carry an AI co-author trailer in their message. That marks the commit, not who typed the code.\n'
     '- **Not on the branch:** 2 commits on other branches, not counted above.\n'
@@ -845,6 +932,7 @@ FULL_MARKDOWN = (
     '\n'
     '| Language | Surviving code | Surviving tests | Added | Removed |\n'
     '|---|---:|---:|---:|---:|\n'
+    '| Ruby | 3,000 | 0 | 10 | 0 |\n'
     '| Go | 2 | 2,000 | 105 | 0 |\n'
     '| Python | 1,000 | 5 | 1,100 | 30 |\n'
     '\n'
@@ -852,7 +940,7 @@ FULL_MARKDOWN = (
     '\n'
     '| Person | Commits | Surviving lines | Added | Removed |\n'
     '|---|---:|---:|---:|---:|\n'
-    '| Ada Lovelace | 3 | 3,005 | 1,200 | 30 |\n'
+    '| Ada Lovelace | 3 | 6,005 | 1,210 | 30 |\n'
     '| dependabot[bot] (bot) | 1 | 2 | 5 | 0 |\n'
     '\n'
     '## Delivered\n'
@@ -960,7 +1048,12 @@ class Cli(unittest.TestCase):
     def test_a_folder_that_is_not_a_repository_is_refused(self):
         done = self.run_cli("--repo", str(self.dir / "bin"))
         self.assertEqual(done.returncode, 2)
-        self.assertIn("is not a git repository", done.stderr)
+        self.assertTrue(done.stderr.endswith(f"error: {self.dir / 'bin'} is not a git repository\n"), done.stderr)
+
+    def test_a_year_that_is_neither_a_number_nor_all_is_refused_with_a_reason(self):
+        done = self.run_cli("--repo", str(self.repo), "--year", "soon")
+        self.assertEqual(done.returncode, 2)
+        self.assertTrue(done.stderr.endswith("error: argument --year: 'soon' is not a year or 'all'\n"), done.stderr)
 
     def test_asking_for_a_file_prints_nothing_to_stdout(self):
         for flag in ("--json", "--markdown"):

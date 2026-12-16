@@ -220,12 +220,11 @@ def surviving(repo: Repo, branch: str, window) -> tuple[list[dict], list[dict]]:
         entry[1] += lines
 
     jobs, seen = [], set()
-    for entry in repo.git("ls-tree", "-r", "-z", branch).split(b"\0"):
+    for entry in repo.text("ls-tree", "-r", "-z", branch).split("\0"):
         if not entry:
             continue
-        meta, _, raw = entry.partition(b"\t")
-        mode, _, blob = meta.decode().split()
-        path = raw.decode("utf-8", "replace")
+        meta, _, path = entry.partition("\t")
+        mode, _, blob = meta.split()
         if mode not in ("100644", "100755"):
             continue
         lk = _language_kind(path)
