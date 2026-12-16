@@ -29,8 +29,8 @@ class YearInCodeSkill(unittest.TestCase):
         self.assertRegex(head, r"(?m)^description: Use when ")
 
     def test_it_runs_without_a_profile_and_says_not_to_check_one(self):
-        self.assertIn("Do not run `profile_check.py`", self.text)
-        self.assertNotIn("--for year-in-code", self.text)
+        self.assertIn("Do not run the profile check", self.text)
+        self.assertNotIn("profile_check", self.text)
 
     def test_it_runs_the_plugins_script(self):
         self.assertIn('${CLAUDE_PLUGIN_ROOT}/scripts/year_in_code.py', self.text)

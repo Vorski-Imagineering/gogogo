@@ -11,7 +11,7 @@ lines **added and removed** (every rewrite counts again), how active the year
 was, who wrote it, and what was delivered. It reads only: it writes nothing to
 the repo, a board or a tracker.
 
-It needs no profile and no setup. **Do not run `profile_check.py`**: the repo
+It needs no profile and no setup. **Do not run the profile check** (the one every other gogogo skill starts with): the repo
 may never have used gogogo.
 
 ## Run it
