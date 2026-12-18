@@ -333,6 +333,7 @@ rebased.
 | `/gogogo:sentry-debug` | Read-only Sentry debugging and weekly report through the Sentry MCP, with each repo's org, projects and release format from its profile's `[sentry]` table. |
 | `/gogogo:docs` | Audits a repo's docs against its code and, on your yes, files one issue per out-of-date doc; `write <N>` updates the docs a shipped issue touched in a pull request it never merges; `history` adds what happened since its last run (or since the history doc last changed), every date, quote and number linked to its record, in a pull request it never merges. |
 | `/gogogo:year-in-code` | One repository's year of coding work from git: lines written that year and still there, lines added and removed, activity by month, languages, people, pull requests and issues closed. Reads only; needs no profile, so it runs in any repo; writes a Markdown report and a JSON file. |
+| `/gogogo:secret-handover` | Gets tokens and keys from web consoles into an `.env`, locally or on a server, one screen at a time: Claude opens each page and fills in what is not secret, the person clicks Copy and presses Enter in a terminal script that reads the clipboard silently. Claude never sees, types or pastes a value. |
 
 A session started or resumed in a repo with a profile opens with a one-line
 status from the plugin's own hook (the repo's independence level, coloured in
