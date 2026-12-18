@@ -1074,6 +1074,7 @@ class ReviewFindings(unittest.TestCase):
     def test_a_remote_url_loses_every_secret_and_every_at_sign(self):
         for url, kept in (("https://user:p@ss@github.com/o/r.git", "https://github.com/o/r.git"),
                           ("https://github.com/o/r.git?token=abc#x", "https://github.com/o/r.git"),
+                          ("https://github.com/o/r.git#frag?x", "https://github.com/o/r.git"),
                           ("git@github.com:o/r.git", "github.com:o/r.git")):
             with tempfile.TemporaryDirectory() as tmp:
                 make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
@@ -1105,6 +1106,13 @@ class ReviewFindings(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
             d = yic.build_report(repo, 2026, use_gh=True, runner=lambda p, a: full if a[0] == "pr" else "[]")["delivered"]
+        self.assertFalse(d["available"])
+
+    def test_a_full_issue_answer_is_not_trusted_either(self):
+        full = json.dumps([{"closedAt": "2026-04-01T00:00:00Z", "stateReason": "COMPLETED"}] * yic.GH_LIMIT)
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
+            d = yic.build_report(repo, 2026, use_gh=True, runner=lambda p, a: "[]" if a[0] == "pr" else full)["delivered"]
         self.assertFalse(d["available"])
 
     def test_duplicate_issues_are_not_completed_work(self):
