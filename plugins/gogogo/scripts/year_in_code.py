@@ -8,6 +8,8 @@ workspace-wide report depends on.
     year_in_code.py [--repo PATH] [--year N|all] [--json FILE] [--markdown FILE] [--no-gh]
 """
 
+from __future__ import annotations
+
 import argparse
 import calendar
 import collections
@@ -21,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 SCHEMA = 1
+GH_LIMIT = 1000
 
 LANGUAGES = {
     "py": "Python", "js": "JavaScript", "mjs": "JavaScript", "cjs": "JavaScript", "jsx": "JavaScript",
@@ -34,9 +37,10 @@ LANGUAGES = {
 }
 
 # Folders that hold other people's code or built output, and files that are generated.
+_TOP_LEVEL_OUTPUT = re.compile(r"^(dist|build|out|target)/", re.I)
 _DEPENDENCY_DIRS = re.compile(
-    r"(^|/)(node_modules|vendor|vendors|third[_-]?party|dist|build|out|\.next|\.nuxt|coverage|venv|\.venv|"
-    r"site-packages|__pycache__|Pods|DerivedData|target|bower_components|\.yarn)/", re.I)
+    r"(^|/)(node_modules|vendor|vendors|third[_-]?party|\.next|\.nuxt|coverage|venv|\.venv|"
+    r"site-packages|__pycache__|Pods|DerivedData|bower_components|\.yarn)/", re.I)
 _GENERATED = re.compile(r"(^|/)(generated|__generated__)/|\.generated\.|_pb2\.py$", re.I)
 _MINIFIED = re.compile(r"\.min\.(js|css)$|[.-]bundle\.js$", re.I)
 _TYPE_DECLARATIONS = re.compile(r"\.d\.ts$", re.I)
@@ -63,7 +67,7 @@ def exclusion_reason(path: str, ignore=()) -> str | None:
     list of globs from the repository's `.year-in-code-ignore`."""
     if any(fnmatch.fnmatchcase(path, g) for g in ignore):
         return "ignored by " + IGNORE_FILE
-    if _DEPENDENCY_DIRS.search(path):
+    if _DEPENDENCY_DIRS.search(path) or _TOP_LEVEL_OUTPUT.search(path):
         return "dependencies and build output"
     if _MINIFIED.search(path):
         return "minified files"
@@ -129,7 +133,10 @@ class Repo:
 
     def remote(self) -> str | None:
         url = self.text("remote", "get-url", "origin").strip()
-        return re.sub(r"//[^/@]*@", "//", url) if url else None
+        if not url:
+            return None
+        url = url.split("?")[0].split("#")[0]
+        return re.sub(r"^[^/:@]+@", "", re.sub(r"//[^/]*@", "//", url))
 
 
 _BOT = re.compile(r"\[bot\]$|^(dependabot|renovate|github-actions|copilot)\b", re.I)
@@ -156,7 +163,7 @@ def _day(ts: int) -> dt.date:
 def read_commits(repo: Repo, branch: str) -> list[dict]:
     """Every non-merge commit on the branch: author time, person (as the repo's .mailmap names
     them), files [(path, added, removed)]."""
-    out = repo.text("log", branch, "--no-merges", "--no-renames", "--numstat", "--format=@@\t%at\t%aN")
+    out = repo.text("-c", "core.quotepath=false", "log", branch, "--no-merges", "--no-renames", "--numstat", "--format=@@\t%at\t%aN")
     commits, cur = [], None
     for line in out.splitlines():
         if line.startswith("@@\t"):
@@ -290,7 +297,7 @@ def ai_marker(repo: Repo, branch: str, window) -> dict:
 
 def unmerged(repo: Repo, branch: str, window) -> dict:
     """Commits in the window on other branches that the report's branch does not have."""
-    out = repo.text("log", "--branches", "--remotes", "--not", branch, "--no-merges", "--format=%at")
+    out = repo.text("log", "--branches", "--remotes=origin", "--not", branch, "--no-merges", "--format=%at")
     return {"commits": sum(1 for t in out.split() if t.isdigit() and _in(window, int(t)))}
 
 
@@ -310,7 +317,7 @@ def run_gh(repo_path, args):
 
 
 def _epoch(stamp: str) -> int:
-    return int(dt.datetime.fromisoformat(stamp).timestamp())
+    return int(dt.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp())
 
 
 def delivered(repo: Repo, window, use_gh: bool, runner=None) -> dict:
@@ -321,15 +328,17 @@ def delivered(repo: Repo, window, use_gh: bool, runner=None) -> dict:
     if not use_gh:
         return result
     runner = runner or run_gh
-    prs = runner(repo.path, ["pr", "list", "--state", "merged", "--limit", "1000", "--json", "mergedAt"])
-    issues = runner(repo.path, ["issue", "list", "--state", "closed", "--limit", "1000",
+    prs = runner(repo.path, ["pr", "list", "--state", "merged", "--limit", str(GH_LIMIT), "--json", "mergedAt"])
+    issues = runner(repo.path, ["issue", "list", "--state", "closed", "--limit", str(GH_LIMIT),
                                 "--json", "closedAt,stateReason"])
     try:
         prs, issues = json.loads(prs), json.loads(issues)
         if not isinstance(prs, list) or not isinstance(issues, list):
             return result
+        if len(prs) >= GH_LIMIT or len(issues) >= GH_LIMIT:
+            return result  # gh stopped at its limit: the counts would be too low, so say "not available"
         merged = [_epoch(p["mergedAt"]) for p in prs]
-        closed = [_epoch(i["closedAt"]) for i in issues if i.get("stateReason") != "NOT_PLANNED"]
+        closed = [_epoch(i["closedAt"]) for i in issues if i.get("stateReason") not in ("NOT_PLANNED", "DUPLICATE")]
     except (TypeError, ValueError, KeyError):
         return result
     result.update(available=True, prs_merged=sum(_in(window, t) for t in merged),
@@ -509,6 +518,10 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if subprocess.run(["git", "-C", args.repo, "rev-parse", "--git-dir"], capture_output=True).returncode != 0:
         ap.error(f"{args.repo} is not a git repository")
+    if subprocess.run(["git", "-C", args.repo, "rev-parse", "--is-shallow-repository"],
+                      capture_output=True, text=True).stdout.strip() == "true":
+        ap.error(f"{args.repo} is a shallow clone: its history is cut off, so the counts would be wrong "
+                 "(run git fetch --unshallow)")
     report = build_report(Path(args.repo).resolve(), args.year, use_gh=not args.no_gh)
     if args.json:
         Path(args.json).write_text(json.dumps(report, indent=2) + "\n")

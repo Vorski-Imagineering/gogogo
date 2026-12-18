@@ -53,6 +53,14 @@ one checked out. Commits in the year on other branches are listed on their own
 line and never counted. People are merged through the repo's `.mailmap`; bots
 are marked. The report holds names, never email addresses.
 
+## Limits to say when they matter
+
+Lines added and removed ignore the long-line and duplicate rules, so they run
+high on repos with bulk saved files; the surviving lines are the size to quote.
+Pull requests and issues are "not available" when `gh` is off or returns 1,000
+or more. A shallow clone is refused. The commits "not on the branch" include
+squash-merged work. Details: `docs/year-in-code.md`.
+
 ## What is left out
 
 Counted: files with a code extension, as of the branch tip. Left out, and
@@ -64,7 +72,7 @@ counted, and saved web pages and their assets under folders such as
 files are not counted at all.
 
 A repo can leave out more with a `.year-in-code-ignore` file at its root: one
-glob per line, `#` for a comment. The skill never writes it. When the report
+glob per line, matched against the whole path (`data/*`), `#` for a comment. The skill never writes it. When the report
 shows something that is not the person's own work, suggest the lines and let
 them add the file.
 

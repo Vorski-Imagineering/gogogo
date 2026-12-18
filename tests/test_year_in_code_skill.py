@@ -28,9 +28,9 @@ class YearInCodeSkill(unittest.TestCase):
         self.assertRegex(head, r"(?m)^name: year-in-code$")
         self.assertRegex(head, r"(?m)^description: Use when ")
 
-    def test_it_runs_without_a_profile_and_says_not_to_check_one(self):
-        self.assertIn("Do not run the profile check", self.text)
+    def test_it_runs_without_a_profile(self):
         self.assertNotIn("profile_check", self.text)
+        self.assertNotIn("profile.md", self.text)
 
     def test_it_runs_the_plugins_script(self):
         self.assertIn('${CLAUDE_PLUGIN_ROOT}/scripts/year_in_code.py', self.text)
@@ -48,8 +48,8 @@ class YearInCodeSkill(unittest.TestCase):
             r"git (commit|push|add|checkout|reset|branch -[dD])|gh (issue|pr|release) (create|edit|close|comment|merge)",
             self.text))
 
-    def test_it_never_writes_the_ignore_file(self):
-        self.assertIn("The skill never writes it", self.text)
+    def test_it_writes_no_ignore_file(self):
+        self.assertIsNone(re.search(r"(>|tee|touch|cp|mv)\s+\S*year-in-code-ignore", self.text))
 
     def test_the_readme_and_docs_list_it(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")

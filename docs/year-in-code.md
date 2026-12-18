@@ -31,7 +31,28 @@ for adding several repos together.
 - **The AI marker** counts commits carrying a co-author trailer for Claude,
   Codex, Copilot or Cursor. It marks the commit, not who typed the code.
 - **Left out**, with sizes: dependencies, build output, minified, generated and
-  binary files, duplicates, and saved web pages. Nothing is dropped silently.
+  binary files, duplicates, and saved web pages.
+
+## What it cannot tell you
+
+- **Lines added and removed** apply only the folder and file-name rules, not the
+  long-line, binary or duplicate rules, so bulk saved or minified files inflate
+  them. Trust the surviving lines for size.
+- **Not on the branch** counts commits on local branches and on `origin`'s
+  branches that the default branch lacks. Work merged by squash still shows
+  there, so read it as an upper bound.
+- **Pull requests and issues** come from `gh`, and stop at 1,000 of each. When
+  `gh` returns that many the report says "not available" rather than a low
+  number. Issues closed as not planned or as duplicates are not counted.
+- **A shallow clone** is refused: its history is cut off, so every line would
+  be dated to the cut.
+- A file that `git blame` cannot read counts as zero lines. A line from a
+  commit with no non-merge commit by its author in the year (a conflict fix,
+  say) counts in the totals but in no person's row.
+- The ignore file matches each glob against the whole path from the root
+  (`data/*`, not `data/`).
+- One `git blame` runs per file, so a repo of tens of thousands of files takes
+  minutes.
 
 ## Why it is built this way
 

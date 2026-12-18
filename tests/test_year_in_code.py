@@ -1063,5 +1063,79 @@ class Cli(unittest.TestCase):
             (self.dir / "out.txt").unlink()
 
 
+class ReviewFindings(unittest.TestCase):
+    """What a fresh reviewer found on the first branch: each broke a number or a promise."""
+
+    def test_a_file_with_a_non_ascii_name_counts_in_churn(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = snapshot(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"caf\u00e9.py": "a = 1\nb = 2\n", "my file.py": "c = 1\n"}}])
+        self.assertEqual((total(r["survive"]), total(r["churn"], "added")), (3, 3))
+
+    def test_a_remote_url_loses_every_secret_and_every_at_sign(self):
+        for url, kept in (("https://user:p@ss@github.com/o/r.git", "https://github.com/o/r.git"),
+                          ("https://github.com/o/r.git?token=abc#x", "https://github.com/o/r.git"),
+                          ("git@github.com:o/r.git", "github.com:o/r.git")):
+            with tempfile.TemporaryDirectory() as tmp:
+                make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
+                git(tmp, "remote", "add", "origin", url)
+                report = yic.build_report(Path(tmp), 2026)
+            self.assertEqual(report["repo"]["remote"], kept, url)
+            self.assertNotIn("@", report["repo"]["remote"], url)
+
+    def test_a_shallow_clone_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            src.mkdir()
+            make_repo(src, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}},
+                            {"date": "2026-03-01T10:00:00Z", "files": {"b.py": "b = 1\n"}}])
+            dst = Path(tmp) / "dst"
+            subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{src}", str(dst)], check=True, capture_output=True)
+            done = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(dst), "--no-gh"], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("shallow clone", done.stderr)
+
+    def test_a_timestamp_ending_in_z_is_read_without_python_311(self):
+        self.assertEqual(yic._epoch("2026-04-01T00:00:00Z"), yic._epoch("2026-04-01T00:00:00+00:00"))
+
+    def test_the_script_starts_where_annotations_are_not_evaluated(self):
+        self.assertIn("from __future__ import annotations", SCRIPT.read_text(encoding="utf-8")[:700])
+
+    def test_a_full_gh_answer_is_not_trusted(self):
+        full = json.dumps([{"mergedAt": "2026-04-01T00:00:00Z"}] * yic.GH_LIMIT)
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
+            d = yic.build_report(repo, 2026, use_gh=True, runner=lambda p, a: full if a[0] == "pr" else "[]")["delivered"]
+        self.assertFalse(d["available"])
+
+    def test_duplicate_issues_are_not_completed_work(self):
+        answers = {"pr": "[]", "issue": json.dumps([
+            {"closedAt": "2026-04-01T00:00:00Z", "stateReason": "COMPLETED"},
+            {"closedAt": "2026-04-02T00:00:00Z", "stateReason": "DUPLICATE"}])}
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(tmp, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}}])
+            d = yic.build_report(repo, 2026, use_gh=True, runner=lambda p, a: answers[a[0]])["delivered"]
+        self.assertEqual(d["issues_closed"], 1)
+
+    def test_output_folders_are_left_out_only_at_the_top(self):
+        for path in ("build/a.py", "dist/a.py", "out/a.py", "target/a.py"):
+            self.assertEqual(yic.exclusion_reason(path), "dependencies and build output", path)
+        for path in ("cmd/build/a.go", "src/out/a.py", "src/target/a.py"):
+            self.assertIsNone(yic.exclusion_reason(path), path)
+
+    def test_only_origin_branches_count_as_not_on_the_branch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            src.mkdir()
+            make_repo(src, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}},
+                            {"date": "2026-02-02T10:00:00Z", "files": {"b.py": "b = 1\n"}, "branch": "side"}])
+            other = Path(tmp) / "other"
+            subprocess.run(["git", "clone", "-q", str(src), str(other)], check=True, capture_output=True)
+            git(other, "remote", "remove", "origin")
+            git(other, "remote", "add", "elsewhere", str(src))
+            git(other, "fetch", "-q", "elsewhere")
+            report = yic.build_report(other, 2026)
+        self.assertEqual(report["unmerged"]["commits"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
