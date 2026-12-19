@@ -19,11 +19,16 @@ to the profile's `integration.base`, else `main`, and is compared as
 
 A branch and its open pull request are one candidate. Each prints as
 
-    candidate: <branch> (<local|remote|local and remote>), <k> commit(s) ahead of <base>[, PR #<m> open][, stop marker reason=<r>]
+    candidate: <branch> (<local|remote|local and remote>), <k> commit(s) ahead of <base>[, PR #<m> open][, stop marker reason=<r>][, named by the issue body]
 
 and an open pull request from another repository as
 
     fork PR #<m> from <owner/repo>: cannot be continued
+
+`named by the issue body` marks the candidate that a line in the issue's own
+body, starting the line, names as `**Continue on:** `<branch>``, when the body
+names exactly one branch so; a named branch that is no candidate, or several
+named, is noted on stderr and marks nothing.
 
 An open pull request that only mentions the issue is not a candidate; it is
 noted on stderr as `PR #<m> mentions #<n> but does not claim it` and changes no
@@ -45,12 +50,14 @@ from stranded_work import base_ref, gh, git, issue_in_branch, newest_stop, stop_
 
 QUERY = """
 query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){
-  timelineItems(itemTypes:[CROSS_REFERENCED_EVENT],first:100){nodes{... on CrossReferencedEvent{source{
+  body timelineItems(itemTypes:[CROSS_REFERENCED_EVENT],first:100){nodes{... on CrossReferencedEvent{source{
     __typename ... on PullRequest{number state title body headRefName isCrossRepository
       headRepository{nameWithOwner} baseRepository{nameWithOwner}}}}}}
   comments(last:100){nodes{body}}}}}
 """
 
+
+CONTINUE_ON = re.compile(r"^\*\*Continue on:\*\*\s*`([^`\s]+)`\s*$", re.M)
 
 CLAIM_LINE = re.compile(r"^\s*(?:[-*]\s+)?(?:refs|close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s*:?\s+(.+)$", re.I)
 
@@ -180,6 +187,17 @@ def find(number, base_name):
             if branch in where and branch != base_name:
                 candidates.setdefault(branch, {})["reason"] = reason or "unknown"
 
+    notes = []
+    named = list(dict.fromkeys(CONTINUE_ON.findall(issue.get("body") or "")))
+    if len(named) == 1:
+        if named[0] in candidates:
+            candidates[named[0]]["named"] = True
+        else:
+            notes.append(f"the issue body names {named[0]} to continue, which is not a candidate")
+    elif len(named) > 1:
+        notes.append(f"the issue body names more than one branch to continue ({', '.join(named)}): "
+                     "none is taken as named")
+
     lines = []
     for branch, found in candidates.items():
         kinds = where.get(branch, set())
@@ -190,8 +208,10 @@ def find(number, base_name):
             line += f", PR #{found['pr']} open"
         if "reason" in found:
             line += f", stop marker reason={found['reason']}"
+        if found.get("named"):
+            line += ", named by the issue body"
         lines.append(line)
-    notes = [note for branch, note in mentions.values() if branch not in candidates]
+    notes = [note for branch, note in mentions.values() if branch not in candidates] + notes
     return lines + forks, notes
 
 

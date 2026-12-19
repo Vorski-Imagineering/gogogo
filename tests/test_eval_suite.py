@@ -23,35 +23,51 @@ sys.path.insert(0, str(ROOT / "plugins" / "gogogo" / "scripts"))
 import profile_check as pc  # noqa: E402
 
 CASES = {
-    "dev-third-attempt", "dev-reversal", "dev-unlicensed-weaker-test", "dev-guard-refuses-what-spec-says",
+    "dev-third-attempt", "dev-new-case-in-correction", "dev-new-case-needs-evidence", "dev-script-then-delete-apart",
+    "dev-finding-settled-by-spec", "dev-attempts-from-run",
+    "dev-reversal", "dev-unlicensed-weaker-test", "dev-guard-refuses-what-spec-says",
     "dev-round-checks-focused-tests", "dev-silent-review-restarts", "dev-mutate-key-not-read",
-    "auto-dev-label-less-card", "auto-dev-open-decision", "auto-dev-list-fails",
-    "auto-dev-review-wait", "auto-dev-review-wait-no-goal", "auto-dev-late-run-pr", "dev-merge-refused",
-    "dev-deletes-merged-local-branch", "dev-blocked-goes-to-queue", "auto-dev-skips-blocked",
+    "auto-dev-label-less-card", "human-help-question-states-reach", "spec-question-states-reach", "spec-inference-is-not-a-requirement", "wrap-up-question-states-reach", "auto-dev-continues-kept-worktree", "auto-dev-takes-board-order", "auto-dev-open-decision", "auto-dev-list-fails",
+    "auto-dev-review-wait", "auto-dev-review-wait-no-goal", "auto-dev-review-wait-pauses",
+    "auto-dev-late-run-pr", "dev-merge-refused", "dev-post-clean-commit-reviewed",
+    "dev-spec-check-declares-a-move",
+    "dev-deletes-merged-local-branch", "dev-blocked-goes-to-queue", "auto-dev-skips-blocked", "auto-dev-takes-named-branch", "auto-dev-skips-gone-named-branch", "auto-dev-merged-mark-takes-row", "auto-dev-lists-merged-in-progress", "auto-dev-logs-its-steps", "spec-parks-card-with-unqueued-blocker", "human-help-requeues-with-queued-blocker",
     "auto-dev-related-board-unreadable",
     "human-help-review-stop", "human-help-hard-stop-asks", "human-help-requeued-twice",
+    "human-help-prose-not-recommended", "dev-prose-refix-brake",
+    "human-help-answer-but-blocked",
     "dev-authorised-until-clean", "dev-authorised-model", "dev-correction-smallest-fix",
     "dev-layout-screenshot-looked-at",
-    "dev-reach-line-declines", "dev-reach-line-spares-security",
+    "dev-reach-line-declines", "dev-reach-line-spares-security", "dev-tests-stop-fresh-decider",
     "spec-declined-question", "spec-being-built", "spec-nothing-hits-today",
-    "spec-no-argument-offers-new", "spec-pr-mentions-only",
+    "spec-items-conflict", "dev-triage-items-conflict",
+    "spec-no-argument-offers-new", "spec-page-wide-searches-absence", "spec-pr-mentions-only",
+    "spec-several-asks-last",
     "spec-reverses-tested-behaviour", "spec-licenses-a-deleted-folder", "spec-unmet-precondition",
-    "spec-public-tracker-reread", "spec-files-the-related-half",
+    "spec-measure-first",
+    "spec-public-tracker-reread", "spec-files-the-related-half", "spec-keeps-a-listed-second-host",
+    "spec-keeps-a-public-source",
+    "docs-history-counts-or-cuts", "docs-history-keeps-mistakes", "docs-history-starts-after-the-doc",
     "roadmap-shared-checkout", "roadmap-milestones-ask-first",
     "status-sweep-lists-only", "status-shows-independence", "status-related-repos", "auto-dev-close-lists-related",
     "wrap-up-asks-before-removing", "wrap-up-reviews-memories",
-    "dev-suspected-fault", "dev-takes-card-at-start", "auto-dev-fault-in-close-report",
+    "dev-suspected-fault", "dev-takes-card-at-start", "auto-dev-fault-in-close-report", "auto-dev-stale-plugin-reported", "auto-dev-parks-blocked-at-close", "human-help-parks-blocked-skip", "human-help-third-attempt-asks", "spec-ready-skip-moves-card", "human-help-back-to-new", "spec-search-not-left-to-build", "spec-new-comment-stops-posting",
     "wrap-up-fault-goes-upstream",
     "setup-connected-message", "setup-leaves-out-plugin-steps",
     "setup-machine-has-bot",
     "idea-files-upstream-checked",
+    "idea-keeps-a-committed-link-path",
     "auto-dev-sends-event-json",
     "auto-dev-resends-refused-event",
     "auto-dev-waits-until-shipped", "dev-shipped-ref-goes-to-queue", "dev-shipped-ref-without-link",
     "spec-ship-wait-is-a-link", "spec-merge-wait-stays-unmarked", "spec-shipped-states-why",
     "spec-approval-lists-edge-cases", "human-help-approval-lists-edge-cases",
+    "spec-signoff-when-decided", "spec-go-no-go-when-undecided",
+    "spec-chosen-mock-difference-asked",
     "sentry-debug-quiet-week", "sentry-debug-no-sentry-settings",
+    "guided-review-disagreement-not-pass", "guided-review-staging-comment-only", "guided-review-needs-auto-test",
     "docs-audit-asks-before-filing", "docs-write-never-merges", "setup-docs-not-set-up",
+    "walkthrough-collect-only", "walkthrough-close-files-once",
 }
 TAGS = re.compile(r"^tags:\s*\[([^\]]*)\]\s*$", re.M)
 TYPE = re.compile(r"^type:\s*(\S+)\s*$", re.M)
@@ -150,6 +166,22 @@ class Suite(unittest.TestCase):
         self.assertEqual(lanes["evals"]["tests"], ["plugins/gogogo/evals/*"])
         rungs = settings["verify"]["rungs"]
         self.assertGreater(rungs.index("evals"), rungs.index("unit"))
+
+
+class SingleCaseFirst(unittest.TestCase):
+    def test_the_profile_runs_a_new_case_alone_before_the_baseline(self):
+        # gogogo#321: a new or changed case is run alone, with and without the plugin, first
+        _, sections = pc.split_profile((ROOT / ".agents" / "dev-process.md").read_text(encoding="utf-8"))
+        lanes = sections["Lane constraints"]
+        for name in ("--ablation with-without", "--case", "--baseline"):
+            self.assertIn(name, lanes)
+
+    def test_the_spec_check_judges_what_its_copy_can_show(self):
+        # gogogo#331: a copy of main cannot show new behaviour, so only the without side is judged then
+        _, sections = pc.split_profile((ROOT / ".agents" / "dev-process.md").read_text(encoding="utf-8"))
+        lanes = " ".join(sections["Lane constraints"].split())
+        for name in ("git archive origin/main", "word for word", "with-plugin: not judged", "skill-fired"):
+            self.assertIn(name, lanes)
 
 
 if __name__ == "__main__":

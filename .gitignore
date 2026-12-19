@@ -8,6 +8,7 @@ __pycache__/
 *.pem
 *.key
 .claude/gogogo/
+.claude/walkthrough/
 
 # per-machine Claude Code settings (may hold tokens or local paths)
 .claude/settings.local.json

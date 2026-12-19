@@ -54,7 +54,7 @@ repo first ([Adopting it in a repo](#adopting-it-in-a-repo), step 1).
    asks you questions until every decision is made, writes the spec into the
    issue (filing one if there isn't one yet), marks it ready and moves its card
    to the `Dev Ready` column (not when someone is already working on it). Several issues, or a whole column, go in one
-   run, one issue at a time: `/gogogo:spec #12 #14` or
+   run: first every issue that needs nothing from you, then the rest one at a time with their questions: `/gogogo:spec #12 #14` or
    `/gogogo:spec everything in New`.
 3. **`/gogogo:dev <issue>`**: builds that one issue end to end. It finds the
    cause, changes the code, reviews it, verifies it on a real environment,
@@ -84,9 +84,10 @@ repo first ([Adopting it in a repo](#adopting-it-in-a-repo), step 1).
    (a failed check, a fix it could not prove) goes to the `Human!Help!` column
    with a note saying what you need to do; one still missing a decision is
    skipped and named in the run's report. One waiting on another open issue
-   carries GitHub's "blocked by" link and stays in `Dev Ready`, passed over
-   until that issue merges, or until it ships when the spec marks it
-   `(shipped)`. Preview the run first with
+   carries GitHub's "blocked by" link and is passed over during the run, until
+   that issue merges, or until it ships when the spec marks it `(shipped)`, or
+   until the merge the spec names has happened, when it marks the ref `(merged: …)`;
+   one still blocked when the run closes stays queued when its blockers are, and otherwise moves to Backlog with a comment naming them. A card is queued only when each open blocker is queued too or has merged. Preview the run first with
    `/gogogo:auto-dev --triage-only`, which changes nothing.
 
 ### auto-dev under `/goal`
@@ -283,7 +284,7 @@ make a change worse, and a loop converges when findings are judged against the
 spec and a loop that will not settle goes to a person.
 That is how the skills now work
 ([#33](https://github.com/Vorski-Imagineering/gogogo/issues/33)): a finding is
-applied only with evidence, each finding gets three attempts, a fix is never
+applied only with evidence, each finding gets three attempts by default (`review.attempts`), a fix is never
 undone and redone, a correction is the smallest fix and a round that grows the change is cut back, and a review past 13 rounds goes to a person. The one
 exception is an issue a person has authorised, through `/gogogo:human-help`,
 to keep going until it is clean: it has no attempt or round limit.
@@ -320,15 +321,18 @@ rebased.
 | `/gogogo:human-help` | Works the Human!Help! column: for each card whose question an answer has settled, records the answer and requeues it; asks you one question per card that needs a decision; leaves the rest in the column with a reason. Never a Hard Stop without your answer. |
 | `/gogogo:idea` | Files what the session has found as an un-specced issue (request, findings, open questions), after showing you the draft. No further research; `/gogogo:spec` designs it later. When you name gogogo's own tracker, it files a suspected gogogo fault there, only after `name_check.py` finds none of this repo's names in the title and body. |
 | `/gogogo:dev` | One issue end to end: read, triage, find the cause, change, review, verify on real data, report, move the card. An issue you authorised through `/gogogo:human-help` is reviewed until it is clean, on the model and effort you named. |
-| `/gogogo:auto-dev` | Works the ready queue unattended, one issue after another, each on its own branch. Passes over a card GitHub marks as blocked by an open issue (or, when the card's spec marks that blocker `(shipped)`, one not yet in production), and takes blockers first. `--triage-only` reads the queue and changes nothing. |
+| `/gogogo:auto-dev` | Works the ready queue unattended, one issue after another, each on its own branch. Takes the queue top to bottom as the board shows it, and passes over a card GitHub marks as blocked by an open issue (or, when the card's spec marks that blocker `(shipped)`, one not yet in production; a blocker marked `(merged: …)` stops blocking once that merge is on the base), keeping it queued, or moving it to Backlog with a comment, at the close if it is still blocked. Its close report lists the cards left in progress whose code has already merged, proposing a column for each and moving nothing. `--triage-only` reads the queue and changes nothing. |
 | `/gogogo:setup` | Opens with the repo's setup and configuration, then onboards it, or checks it is still set up right: plugin settings, profile, Hard Stops, board and columns, ready label, competing local skills. |
 | `/gogogo:wrap-up` | Before you close a session: finds anything uncommitted, unpushed, stranded or still running, saves what the session learned, and says plainly whether it is safe to close. |
 | `/gogogo:tech-eval` | Evaluates a library, service or tool against the repo before anyone adopts it, and records the verdict in the repo's decisions register. |
 | `/gogogo:status` | Where things stand in this repo: cards per board column, what is queued, in progress and released, open pull requests, and branches and worktrees holding work. Each listed card names the open issues it is blocked by and the ones it blocks. With related repos, a RELATED block lists, per repo, what this repo waits on there and what waits on it here. Reads only; gives no verdicts. |
 | `/gogogo:roadmap` | Keeps a roadmap document's status marks in step with the board: re-derives every row's mark from the issue's state and column, fixes the notes the change made stale, and commits the document, opening a PR for it when the roadmap shares the repo. A section whose heading links a GitHub milestone is kept in step with it: it proposes the milestone changes, and applies only the ones you approve. |
 | `/gogogo:auto-test` | Tests each shipped issue on the environment where a person confirms fixes, and records PASS, FAIL or NEEDS HUMAN on the issue. `--triage-only` lists what it would test or skip and changes nothing. |
+| `/gogogo:guided-review` | Walks a person through several shipped issues, or a release, in one sitting: gathers their *Verify by hand* steps into one ordered walk, prepares the data, gives one link and one sentence per step, checks the system side, and records each issue's outcome. Needs auto-test set up. `--plan-only` prints the walk and changes nothing. |
+| `/gogogo:walkthrough` | Collects a person's feedback on screens one item at a time, in a log on disk, changing no code meanwhile; on "close this round" it groups the items, comments on open issues that already cover one, and files the rest as issues on one approval. |
 | `/gogogo:sentry-debug` | Read-only Sentry debugging and weekly report through the Sentry MCP, with each repo's org, projects and release format from its profile's `[sentry]` table. |
-| `/gogogo:docs` | Audits a repo's docs against its code and, on your yes, files one issue per out-of-date doc; `write <N>` updates the docs a shipped issue touched in a pull request it never merges. |
+| `/gogogo:docs` | Audits a repo's docs against its code and, on your yes, files one issue per out-of-date doc; `write <N>` updates the docs a shipped issue touched in a pull request it never merges; `history` adds what happened since its last run (or since the history doc last changed), every date, quote and number linked to its record, in a pull request it never merges. |
+| `/gogogo:secret-handover` | Gets tokens and keys from web consoles into an `.env`, locally or on a server, one screen at a time: Claude opens each page and fills in what is not secret, the person clicks Copy and presses Enter in a terminal script that reads the clipboard silently. Claude never sees, types or pastes a value. |
 
 A session started or resumed in a repo with a profile opens with a one-line
 status from the plugin's own hook (the repo's independence level, coloured in
@@ -340,26 +344,28 @@ Scripts the skills call, all in `plugins/gogogo/scripts/`:
 - `spec_lint.py`: checks a spec's layout, approvals and hard-stop verdict.
 - `test_guard.py`: lists the test hunks a change touched and checks a reader's same, stronger or weaker verdict on each against the spec.
 - `spec_check.py`: lists a spec's items and checks that a reader answered every one against the change.
-- `tracker.py`: lists and moves cards on a GitHub Project board, by column name, with read-back, and refuses a move to the needs-a-person column unless the issue's newest comment says why. Its `block` command sets GitHub's "blocked by" link between two issues and reads it back from the blocker's side; `list --json` and `show` give each issue's links.
+- `tracker.py`: lists (each column top first) and moves cards on a GitHub Project board, by column name, with read-back, and refuses a move to the needs-a-person column unless the issue's newest comment says why. Its `block` command sets GitHub's "blocked by" link between two issues and reads it back from the blocker's side; `list --json` and `show` give each issue's links.
 - `merge_ready.py`: reads a PR's state and prints one outcome (`ready`, `behind`, `draft`, `checks-failed` and so on), so dev and auto-dev decide a merge the same way. It only reads.
 - `verify_merged.py`: confirms a PR's merge is really on the base branch.
 - `stage_sync.py`: writes the `Ships-issue` link at merge, moves cards to a stage when a tag ships their commits (run by a repo's CI), and with `reverts` hands back a card whose shipped fix was reverted.
-- `release.py`: numbers a production release, cuts its annotated `deploy-<build>` tag after the deploy, and prints the notes listing the issues it shipped.
+- `run_log.py`: writes a timed log of an unattended run or a `/gogogo:dev` run to the repo's git folder (local, never committed): `begin` and `end` around each phase, `wrap` to time a test run, `mark` per outcome; `now` says what the newest run is doing and `summary` where its time went.
+- `release.py`: numbers a production release, cuts its annotated `deploy-<build>` tag after the deploy, and prints the notes listing the issues it shipped. `announce` creates the tag's GitHub Release, moves the cards the tag ships and sends the deploy message, once per tag.
 - `waiting.py`: how many cards wait in each stage column and how old the oldest is, for `/gogogo:status` and by hand. Read-only.
 - `stranded_work.py`: finds local and `origin` branches holding work that nothing accounts for (no open issue, or an open issue with no open pull request and no stop marker naming the branch), and says what became of each branch's pull request.
 - `worktree_sweep.py`: removes the worktrees whose pull request merged or whose issue is closed, and keeps any with uncommitted changes, commits on no remote, or an open issue whose work has not merged. It also removes a local branch whose merged pull request's head is exactly the branch's tip. Without `--apply` it only lists. The first whole `--apply` sweep in a clone (not `--only`) holds what a merged pull request alone would remove, and says so, until it is run once with `--apply --confirm-merged`. `--only <path>` always says why when it removes nothing (the current directory is inside it, the main worktree, or no worktree of this repo).
 - `human_help.py`: reads the cards in the Human!Help! column (each one's stop reason, its Needs-you line, the answers written after it, and how many times it was requeued) and prints an issue body's `authorised:` settings. Read-only.
 - `issue_work.py`: finds an issue's earlier work (open pull requests that claim it, branches named for it, the branch its stop marker names), so dev and auto-dev continue on it rather than start again.
 - `name_check.py`: checks a draft's title and body for the names of the repo it came from (the profile's repos, git remotes, folder names, environment hosts and `publish.private_names`) before `/gogogo:idea` files it on gogogo's tracker. Read-only; exit 0 clean, 1 a hit (printed by file and line), 2 it cannot check.
-- `docs_check.py`: checks a repo's docs, read-only, for broken relative links, docs the index does not link, backticked paths that do not exist, and internal detail in public docs.
+- `docs_check.py`: checks a repo's docs, read-only, for broken relative links, docs the index does not link, backticked paths that do not exist, and internal detail in public docs; with `docs.nav` and `docs.tags`, a public page the menu leaves out or lists twice, a tag not in the vocabulary, and a link leaving the public folder. `--public` checks only the public docs, as a repo's own merge check.
 - `notify.py`: sends a run's messages by the profile's `notify` (Telegram today). A message is a JSON event (`send --event`) that this script formats: a status mark, the repo in bold, issue numbers as links, and the board's counts on the first line of a run's start and end. With no `notify` line, messages are on whenever the machine has bot credentials (per user, or in the repo's own git-ignored `.claude/gogogo/notify.env`); `notify = "none"` turns a repo off. Off, or no credentials on the machine, sends nothing.
 - `review_stats.py`: reads back the review record on each issue and sums them up: rounds, why findings were applied or declined, how each review ended and what became of the issue, plus phase times, session ids, stops by reason, triage skips, and each session's issues taken, handed back and skipped.
 - `require_unattended.sh`: refuses to start the loop unless the session can run without prompts.
 - `setup_check.py`: the read-only check behind `/gogogo:setup`.
 - `roadmap_status.py`: compares a roadmap document's marks with the tracker, and rewrites the ones that disagree with `--write`.
 - `roadmap_milestones.py`: plans, as JSON, the milestone changes that keep a roadmap's linked sections and GitHub's milestones in step, and applies only the ids it is given. It never deletes a milestone.
-- `session_status.py`: the plugin's session-start hook; prints that one-line status, or nothing outside a repo with a profile.
-- `record_outcome.py`: renders and records an auto-test outcome: comment first, then labels, close and card, then reads the issue back.
+- `session_status.py`: the plugin's session-start hook; prints that one-line status, and a note when the installed plugin is behind, or nothing outside a repo with a profile.
+- `plugin_freshness.py`: says when the installed gogogo is behind its repository's default branch, and the commands that update it; the session-start line and auto-dev's preflight show it. Read-only, and silent on any error.
+- `record_outcome.py`: renders and records an auto-test outcome: comment first, then labels, close and card, then reads the issue back; with `--walk`, a guided-review outcome, which is a comment only off the confirming environment.
 
 Agents the skills start, in `plugins/gogogo/agents/`: `build-high`, `build-xhigh` and `build-max` each run one issue's build at that effort, when the issue's Approvals authorise it.
 
@@ -479,6 +485,7 @@ Read [`CLAUDE.md`](CLAUDE.md) first: skills hold only what is the same in every
 repo, and changes to skill behaviour, the profile format or what a script
 writes need approval.
 
+- [`docs/README.md`](docs/README.md): the index of every doc, with what each holds and when to read it. Start here.
 - [`docs/history.md`](docs/history.md): where gogogo came from.
 - [`docs/process-review-2026-10.md`](docs/process-review-2026-10.md): the process checked against current practice, every merge shape traced, and the ranked findings.
 - [`docs/process-measures.md`](docs/process-measures.md): what to measure about the process (quality, speed, tokens) and where the data is.

@@ -70,8 +70,11 @@ a local or `origin` branch named for it that is ahead of the base, and the
 branch its stop-marker comment names. With exactly one, the skills continue on
 it instead, updated with `git merge origin/<base>` (never a rebase or a force
 push), and reuse its pull request. `/gogogo:dev` asks first; `/gogogo:auto-dev`
-continues without asking, and skips an issue with two or more candidates or a
-pull request from a fork.
+continues without asking. With two or more, it continues on the one a
+`**Continue on:**` line in the issue body names, and otherwise skips the
+issue. Whatever the number of candidates, `/gogogo:auto-dev` skips an issue
+whose body names a branch that is not a candidate, or names more than one,
+and one with a pull request from a fork.
 
 **The name carries the issue number**: `fix/<n>-<slug>`, for a bug or a
 feature alike. The number is what ties the branch back to the tracker:
@@ -142,8 +145,10 @@ Every issue goes through the same checks, in this order, before its merge:
    (`spec_check.py`). A missing piece is built, a difference is matched or,
    when small, declared in the report, and anything larger goes to a person.
 3. **Review.** `/code-review`, applying a finding only on evidence, with three
-   attempts per finding, each correction the smallest fix, and two rounds per prose file, and one more for a fix made in the second, until a round applies
-   nothing (a person after 13 rounds). See
+   attempts per finding by default (`review.attempts`), each correction the smallest fix, and two rounds per prose file, and one more for a fix made in the second, until a round applies
+   nothing (a person after 13 rounds); a commit made after that round (a
+   restored test, a fix, a regenerated file) gets one more round of its own
+   before the merge. See
    [when-is-enough-enough.md](when-is-enough-enough.md).
 4. **Verify.** The path the issue describes is run on real data in the
    pre-merge environment. A green suite alone counts as "written", not "done".
@@ -349,9 +354,11 @@ on the base ([versioning.md](../plugins/gogogo/references/versioning.md)):
   on `origin/<integration.base>`, and never from a shallow clone;
 - the tag's message lists the issues shipped since the previous `deploy-*`
   tag, read from the `Ships-issue` trailers;
-- the repo's CI runs `stage_sync.py sync` on the tag push, which moves each
+- the deploy job then runs `release.py announce`, whose sync job moves each
   card whose linked commits are all in the tag to the next stage and comments
-  where the fix is live.
+  where the fix is live (a repo that still runs `stage_sync.py sync` on the
+  tag push instead takes `deploy-*` out of that trigger when it adopts
+  `announce`).
 
 ## What stops the whole run
 

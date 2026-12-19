@@ -84,6 +84,17 @@ class ShortReadTests(unittest.TestCase):
                 board.fetch_items()
         self.assertIn("read 2 cards but the board reports 300", str(caught.exception))
 
+    def test_a_card_added_during_the_read_is_refused(self):
+        # gogogo#272 Approvals row 2: main's strict read stays; the run stops and the next one reads again.
+        pages = [
+            page([card(1, "a", "Dev Priority"), card(2, "b", "Dev Priority")], total=2, has_next=True),
+            page([card(3, "new", "Dev Priority")], total=3, has_next=False),
+        ]
+        with mock.patch.object(board, "graphql", side_effect=pages):
+            with self.assertRaises(board.BoardError) as caught:
+                board.fetch_items()
+        self.assertIn("does not reconcile", str(caught.exception))
+
     def test_a_complete_read_is_returned(self):
         pages = [
             page([card(1, "a", "Dev Priority")], total=2, has_next=True),
@@ -150,6 +161,157 @@ class MoveReadBackTests(unittest.TestCase):
             with self.assertRaises(board.BoardError):
                 board.cmd_move(args)
         wrote.assert_not_called()
+
+
+class MoveAfterAFailedWriteTests(unittest.TestCase):
+    """A write that raised still counts when the board, read again, shows the target (#370)."""
+    META = MoveReadBackTests.META
+    ERROR = "gh api graphql failed: gh: HTTP 504"
+
+    @staticmethod
+    def card(status):
+        return {"id": "ITEM_7", "isArchived": False, "project": {"number": 2},
+                "fieldValueByName": {"name": status} if status else None}
+
+    def _move(self, reads, *, add_missing=False):
+        """move #7 to In review; the column write raises; `issue_card` answers `reads` in turn."""
+        sent = []
+
+        def graphql(query, **variables):
+            sent.append(query)
+            if query in (board.SET_FIELD_MUTATION, board.ADD_ITEM_MUTATION):
+                raise board.BoardError(self.ERROR)
+            return {"repository": {"issue": {"id": "I_7"}}}
+
+        def found(r):
+            if isinstance(r, Exception):
+                return r
+            return {"issue": {}, "card": r}
+
+        args = Namespace(issue=7, to="In review", repo=board.DEFAULT_REPO, add_missing=add_missing)
+        out = io.StringIO()
+        with mock.patch.object(board, "board_meta", return_value=self.META), \
+             mock.patch.object(board, "issue_card", side_effect=[found(r) for r in reads]) as read, \
+             mock.patch.object(board, "graphql", side_effect=graphql), redirect_stdout(out):
+            try:
+                code = board.cmd_move(args)
+            except board.BoardError as exc:
+                code = exc
+        return code, sent, read, out.getvalue()
+
+    def test_a_write_error_after_which_the_card_is_in_the_target_counts_as_moved(self):
+        code, sent, _, out = self._move([self.card("Dev Priority"), self.card("In review")])
+        self.assertEqual(code, 0)
+        self.assertEqual(out, f"#7: Dev Priority -> In review (confirmed by reading the board again after: {self.ERROR})\n")
+        self.assertEqual(sent.count(board.SET_FIELD_MUTATION), 1)
+
+    def test_a_write_error_with_the_card_still_in_its_old_column_fails(self):
+        code, _, _, _ = self._move([self.card("Dev Priority"), self.card("Dev Priority")])
+        self.assertIsInstance(code, board.BoardError)
+        self.assertIn("504", str(code))
+        argv = ["tracker.py", "move", "7", "--to", "In review"]
+
+        def graphql(query, **variables):
+            raise board.BoardError(self.ERROR)
+
+        with mock.patch.object(sys, "argv", argv), mock.patch.object(board, "configure"), \
+             mock.patch.object(board, "board_meta", return_value=self.META), \
+             mock.patch.object(board, "issue_card",
+                               return_value={"issue": {}, "card": self.card("Dev Priority")}), \
+             mock.patch.object(board, "graphql", side_effect=graphql), redirect_stderr(io.StringIO()):
+            self.assertEqual(board.main(), 2)
+
+    def test_a_write_error_with_no_card_read_again_fails(self):
+        code, _, _, _ = self._move([self.card("Dev Priority"), None])
+        self.assertIsInstance(code, board.BoardError)
+
+    def test_a_board_that_cannot_be_read_twice_after_the_error_fails_and_says_so(self):
+        unread = board.BoardError("gh: HTTP 502")
+        code, _, read, _ = self._move([self.card("Dev Priority"), unread, unread])
+        self.assertIsInstance(code, board.BoardError)
+        self.assertEqual(str(code), f"the write failed ({self.ERROR}) and the board could not be read again "
+                                    "(gh: HTTP 502); the card may or may not have moved")
+        self.assertEqual(read.call_count, 3)
+
+    def test_the_second_read_after_the_error_is_used(self):
+        code, _, _, _ = self._move([self.card("Dev Priority"), board.BoardError("gh: HTTP 502"),
+                                    self.card("In review")])
+        self.assertEqual(code, 0)
+
+    def test_an_add_that_raised_but_landed_goes_on_with_the_card_found(self):
+        sent = []
+
+        def graphql(query, **variables):
+            sent.append((query, variables))
+            if query == board.ADD_ITEM_MUTATION:
+                raise board.BoardError(self.ERROR)
+            return {"repository": {"issue": {"id": "I_7"}}}
+
+        reads = [{"issue": {}, "card": None}, {"issue": {}, "card": self.card(None)},
+                 {"issue": {}, "card": self.card("In review")}]
+        args = Namespace(issue=7, to="In review", repo=board.DEFAULT_REPO, add_missing=True)
+        with mock.patch.object(board, "board_meta", return_value=self.META), \
+             mock.patch.object(board, "issue_card", side_effect=reads), \
+             mock.patch.object(board, "graphql", side_effect=graphql), redirect_stdout(io.StringIO()) as out:
+            code = board.cmd_move(args)
+        self.assertEqual(code, 0)
+        self.assertIn(f"added #7 to the board (confirmed by reading the board again after: {self.ERROR})\n",
+                      out.getvalue())
+        self.assertTrue(out.getvalue().startswith("added #7"))
+        writes = [v for q, v in sent if q == board.SET_FIELD_MUTATION]
+        self.assertEqual([w["item"] for w in writes], ["ITEM_7"])
+
+    def test_an_add_that_raised_and_did_not_land_writes_no_column(self):
+        code, sent, _, _ = self._move([None, None], add_missing=True)
+        self.assertIsInstance(code, board.BoardError)
+        self.assertIn("504", str(code))
+        self.assertNotIn(board.SET_FIELD_MUTATION, sent)
+
+    def test_an_add_that_succeeds_writes_the_column_on_the_new_card(self):
+        sent = []
+
+        def graphql(query, **variables):
+            sent.append((query, variables))
+            if query == board.ADD_ITEM_MUTATION:
+                return {"addProjectV2ItemById": {"item": {"id": "ITEM_new"}}}
+            return {"repository": {"issue": {"id": "I_7"}}}
+
+        reads = [{"issue": {}, "card": None}, {"issue": {}, "card": self.card("In review")}]
+        args = Namespace(issue=7, to="In review", repo=board.DEFAULT_REPO, add_missing=True)
+        out = io.StringIO()
+        with mock.patch.object(board, "board_meta", return_value=self.META), \
+             mock.patch.object(board, "issue_card", side_effect=reads), \
+             mock.patch.object(board, "graphql", side_effect=graphql), redirect_stdout(out):
+            self.assertEqual(board.cmd_move(args), 0)
+        self.assertEqual([v["item"] for q, v in sent if q == board.SET_FIELD_MUTATION], ["ITEM_new"])
+        self.assertIn("added #7 to the board\n", out.getvalue())
+
+    def test_no_card_read_again_never_matches_any_column_name(self):
+        meta = dict(self.META, options=dict(self.META["options"], XXXX="xxx"))
+        args = Namespace(issue=7, to="XXXX", repo=board.DEFAULT_REPO, add_missing=False)
+
+        def graphql(query, **variables):
+            raise board.BoardError(self.ERROR)
+
+        with mock.patch.object(board, "board_meta", return_value=meta), \
+             mock.patch.object(board, "issue_card", side_effect=[{"issue": {}, "card": self.card("Dev Priority")},
+                                                                 {"issue": {}, "card": None}]), \
+             mock.patch.object(board, "graphql", side_effect=graphql), redirect_stdout(io.StringIO()):
+            with self.assertRaises(board.BoardError):
+                board.cmd_move(args)
+
+    def test_an_add_that_raised_and_a_board_that_cannot_be_read_says_it_may_have_landed(self):
+        code, sent, _, _ = self._move([None, board.BoardError("gh: HTTP 502")], add_missing=True)
+        self.assertIsInstance(code, board.BoardError)
+        self.assertIn("may or may not", str(code))
+        self.assertIn("504", str(code))
+        self.assertNotIn(board.SET_FIELD_MUTATION, sent)
+
+    def test_the_contract_move_row_says_a_failed_write_can_still_count(self):
+        text = (Path(__file__).resolve().parents[1] / "plugins" / "gogogo" / "references"
+                / "tracker-contract.md").read_text(encoding="utf-8")
+        row = next(line for line in text.splitlines() if line.startswith("| `move "))
+        self.assertIn("also after a write that failed", row)
 
 
 class NeedsHumanGuardTests(unittest.TestCase):
@@ -472,7 +634,7 @@ class IssueSideCrossCheckTests(unittest.TestCase):
         ])
         with mock.patch.object(board, "graphql", side_effect=[board_side, issue_side]):
             missing = board.cards_the_board_did_not_list(
-                [board.flatten(i) for i in board.fetch_items()], board.DEFAULT_REPO
+                [board.flatten(i) for i in board.fetch_items()], board.issue_side_cards(board.DEFAULT_REPO)
             )
         self.assertEqual([c["number"] for c in missing], [410])
         self.assertEqual(missing[0]["status"], "Dev Priority")
@@ -486,13 +648,13 @@ class IssueSideCrossCheckTests(unittest.TestCase):
     def test_an_archived_card_is_not_reported_as_missing(self):
         issue_side = issue_page([issue_node(9, "archived", "Done", archived=True)])
         with mock.patch.object(board, "graphql", side_effect=[issue_side]):
-            missing = board.cards_the_board_did_not_list([], board.DEFAULT_REPO)
+            missing = board.cards_the_board_did_not_list([], board.issue_side_cards(board.DEFAULT_REPO))
         self.assertEqual(missing, [])
 
     def test_a_card_on_another_project_is_not_reported_as_missing(self):
         issue_side = issue_page([issue_node(9, "elsewhere", "Todo", project=3)])
         with mock.patch.object(board, "graphql", side_effect=[issue_side]):
-            missing = board.cards_the_board_did_not_list([], board.DEFAULT_REPO)
+            missing = board.cards_the_board_did_not_list([], board.issue_side_cards(board.DEFAULT_REPO))
         self.assertEqual(missing, [])
 
     def test_an_agreeing_board_recovers_nothing(self):
@@ -500,7 +662,7 @@ class IssueSideCrossCheckTests(unittest.TestCase):
         issue_side = issue_page([issue_node(1, "listed", "Dev Priority")])
         with mock.patch.object(board, "graphql", side_effect=[board_side, issue_side]):
             missing = board.cards_the_board_did_not_list(
-                [board.flatten(i) for i in board.fetch_items()], board.DEFAULT_REPO
+                [board.flatten(i) for i in board.fetch_items()], board.issue_side_cards(board.DEFAULT_REPO)
             )
         self.assertEqual(missing, [])
 
@@ -510,11 +672,97 @@ class IssueSideCrossCheckTests(unittest.TestCase):
             issue_page([issue_node(2, "b", "Dev Priority")]),
         ]
         with mock.patch.object(board, "graphql", side_effect=pages):
-            missing = board.cards_the_board_did_not_list([], board.DEFAULT_REPO)
+            missing = board.cards_the_board_did_not_list([], board.issue_side_cards(board.DEFAULT_REPO))
         self.assertEqual([c["number"] for c in missing], [1, 2])
 
-    def test_list_puts_recovered_cards_where_the_queue_is_read_from(self):
-        """A recovered card is newest-added, so it belongs at the front."""
+    def run_list(self, status, graphql_pages, columns=("New", "Backlog")):
+        args = Namespace(status=status, open_only=True, issues_only=True,
+                         json=True, repo=board.DEFAULT_REPO, no_crosscheck=False)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(board, "graphql", side_effect=graphql_pages) as sent, \
+             mock.patch.object(board, "board_meta",
+                               return_value={"options": {c: str(i) for i, c in enumerate(columns)}}), \
+             redirect_stdout(out), redirect_stderr(err):
+            board.cmd_list(args)
+        return json.loads(out.getvalue()), err.getvalue(), sent
+
+    def test_a_card_whose_board_column_is_stale_is_placed_by_the_issue_side(self):
+        # gogogo#329: the project index had the card in its old column.
+        moved = issue_node(7, "moved", "New")
+        moved["projectItems"]["nodes"][0]["fieldValueByName"]["updatedAt"] = "2026-11-25T01:02:03Z"
+        cards, err, _ = self.run_list("New", [page([card(7, "moved", "Backlog")], total=1),
+                                              issue_page([moved])])
+        self.assertEqual([c["number"] for c in cards], [7])
+        self.assertIn("#7 board: Backlog issue side: New (since 2026-11-25T01:02:03Z)", err)
+        self.assertIn("1 card(s) placed by the issue side", err)
+
+    def test_a_stale_card_leaves_its_old_column(self):
+        cards, _, _ = self.run_list("Backlog", [page([card(7, "moved", "Backlog")], total=1),
+                                                issue_page([issue_node(7, "moved", "New")])])
+        self.assertEqual(cards, [])
+
+    def test_an_agreeing_board_says_so(self):
+        _, err, _ = self.run_list("New", [page([card(7, "same", "New")], total=1),
+                                          issue_page([issue_node(7, "same", "New")])])
+        self.assertIn("issue side agrees", err)
+        self.assertNotIn("placed by the issue side", err)
+
+    def test_the_summary_states_the_count_once(self):
+        nodes = [card(1, "a", "New"), card(2, "b", "New"), card(3, "c", "New")]
+        _, err, _ = self.run_list(None, [page(nodes, total=3), issue_page([])])
+        self.assertIn("3 board items read, all of the board's count", err)
+        self.assertNotIn("3 of 3", err)
+
+    def test_an_issue_on_more_than_ten_projects_is_refused(self):
+        busy = issue_node(9, "busy", "New")
+        busy["projectItems"]["totalCount"] = 11
+        busy["projectItems"]["nodes"] = busy["projectItems"]["nodes"] * 10
+        err = io.StringIO()
+        with mock.patch.object(sys, "argv", ["tracker.py", "list"]), \
+             mock.patch.object(board, "configure"), \
+             mock.patch.object(board, "graphql", side_effect=[page([], total=0), issue_page([busy])]), \
+             redirect_stdout(io.StringIO()), redirect_stderr(err):
+            self.assertEqual(board.main(), 2)
+        self.assertIn("#9", err.getvalue())
+
+    def test_an_issue_on_exactly_its_read_projects_is_read(self):
+        full = issue_node(9, "full", "New")
+        full["projectItems"]["totalCount"] = 1
+        bare = issue_node(10, "no items", "New")
+        bare["projectItems"] = {"nodes": []}
+        with mock.patch.object(board, "graphql", side_effect=[issue_page([full, bare])]):
+            cards = board.issue_side_cards(board.DEFAULT_REPO)
+        self.assertEqual([c["number"] for c in cards], [9])
+
+    def test_a_card_missing_from_the_board_does_not_hide_a_later_disagreement(self):
+        _, err, _ = self.run_list("New", [
+            page([card(7, "moved", "Backlog")], total=1),
+            issue_page([issue_node(8, "unlisted", "New"), issue_node(7, "moved", "New")]),
+        ])
+        self.assertIn("#7 board: Backlog issue side: New", err)
+
+    def test_no_column_on_both_sides_agrees(self):
+        _, err, _ = self.run_list(None, [page([card(7, "loose", None)], total=1),
+                                         issue_page([issue_node(7, "loose", None)])])
+        self.assertNotIn("placed by the issue side", err)
+
+    def test_the_placed_count_follows_the_summary(self):
+        _, err, _ = self.run_list("New", [page([card(7, "moved", "Backlog")], total=1),
+                                          issue_page([issue_node(7, "moved", "New")])])
+        self.assertIn("1 board items read, all of the board's count; 1 card(s) placed by the issue side", err)
+
+    def test_one_issue_side_read_serves_both_checks(self):
+        cards, err, sent = self.run_list("New", [
+            page([card(7, "moved", "Backlog")], total=1),
+            issue_page([issue_node(7, "moved", "New"), issue_node(8, "unlisted", "New")]),
+        ])
+        self.assertEqual(sorted(c["number"] for c in cards), [7, 8])
+        issue_side_queries = [c for c in sent.call_args_list if "projectItems" in c.args[0]]
+        self.assertEqual(len(issue_side_queries), 1)
+
+    def test_list_puts_recovered_cards_last(self):
+        """Licensed rewrite (gogogo#272 Approvals row 1): a recovered card's place on the
+        board is unknown, so it comes after the cards the board listed, top first."""
         board_side = page([card(1, "old", "Dev Priority")], total=1)
         issue_side = issue_page([
             issue_node(1, "old", "Dev Priority"),
@@ -529,7 +777,18 @@ class IssueSideCrossCheckTests(unittest.TestCase):
             code = board.cmd_list(args)
         self.assertEqual(code, 0)
         payload = json.loads(printed.call_args_list[0].args[0])
-        self.assertEqual([c["number"] for c in payload], [412, 1])
+        self.assertEqual([c["number"] for c in payload], [1, 412])
+
+    def test_the_board_is_read_top_of_each_column_first(self):
+        # gogogo#272: the top of a column is the lowest position.
+        self.assertRegex(board.ITEMS_QUERY, r"orderBy: \{field: POSITION, direction: ASC\}")
+        args = Namespace(status=None, open_only=False, issues_only=False,
+                         json=True, repo=board.DEFAULT_REPO, no_crosscheck=True)
+        nodes = [card(30, "top", "Dev Priority"), card(12, "middle", "Dev Priority"), card(7, "bottom", "Dev Priority")]
+        with mock.patch.object(board, "graphql", side_effect=[page(nodes, total=3)]), \
+             mock.patch("builtins.print") as printed:
+            board.cmd_list(args)
+        self.assertEqual([c["number"] for c in json.loads(printed.call_args_list[0].args[0])], [30, 12, 7])
 
     def test_no_crosscheck_skips_the_second_read_entirely(self):
         board_side = page([card(1, "old", "Dev Priority")], total=1)
@@ -803,6 +1062,28 @@ class LabelTests(unittest.TestCase):
             board.cmd_list(args)
         payload = json.loads(printed.call_args_list[0].args[0])
         self.assertEqual([c["labels"] for c in payload], [["dev ready"], []])
+
+    def test_list_json_keeps_the_summary_off_stdout(self):
+        # gogogo#289: a caller parses stdout alone, so the count line must stay on stderr.
+        args = Namespace(status=None, open_only=False, issues_only=False,
+                         json=True, repo=board.DEFAULT_REPO, no_crosscheck=True)
+        nodes = [card(1, "a", "Dev Priority", ("dev ready",)), card(2, "b", "Dev Priority")]
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(board, "graphql", side_effect=[page(nodes, total=2)]), \
+             redirect_stdout(out), redirect_stderr(err):
+            board.cmd_list(args)
+        self.assertEqual(len(json.loads(out.getvalue())), 2)
+        self.assertNotIn("card(s);", out.getvalue())
+        self.assertIn("card(s);", err.getvalue())
+        # With a card the issue side places elsewhere, stdout is still the JSON alone.
+        args.no_crosscheck = False
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(board, "graphql", side_effect=[
+                page(nodes, total=2), issue_page([issue_node(2, "b", "Backlog")])]), \
+             redirect_stdout(out), redirect_stderr(err):
+            board.cmd_list(args)
+        self.assertEqual(len(json.loads(out.getvalue())), 2)
+        self.assertIn("placed by the issue side", err.getvalue())
 
 
 class ColumnGuardTests(unittest.TestCase):

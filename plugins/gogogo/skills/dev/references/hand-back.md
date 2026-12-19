@@ -23,7 +23,9 @@ and no further. Take the first case that fits:
   `gh issue view <B> --repo <its repo> --json state,stateReason` and
   `<tracker.tool> show <B> --repo <its repo>`. B still blocks when:
   - that line's state is `open` (with no line: B is `OPEN` with its card in no
-    column of the profile's `stages`, or not on this board); or
+    column of the profile's `stages`, or not on this board), except a B the spec
+    marks `(merged: …)` in an `/gogogo:auto-dev` run, which takes such a row
+    only when `references/blocked.md` rule 9 found the merge: no second read; or
   - the spec marks B `(shipped)` and that line ends `, not shipped`. For such
     a B the merge is the step that cannot begin, so it is checked right
     before merging, and this case applies instead of the merge, with the
@@ -56,7 +58,7 @@ and no further. Take the first case that fits:
      anyone, and the queue passes the card over until B merges, or ships
      for a B the spec marks `(shipped)` (`/gogogo:auto-dev`).
 - **stopped for a person**: a review that ended for a person (§5 rule 8: a
-  defect in a finding's third attempt, a reversal the spec does not settle, a
+  defect in a finding's last attempt, a reversal the spec does not settle, a
   finding you could not fix, a defect in the round that reviews a prose file's second-round fix, or the breaker
   at round 13), a spec check that stopped (§5: two parts of the spec
   disagree, a difference that is not small, a piece that could not be built,
@@ -91,7 +93,7 @@ report does (the reopen line below is not a stop), except a triage skip from
 | `decision` | a decision of a kind the level asks about that is not in the body (§2, §4), or a comment §2 could not fold |
 | `spec` | a fold that failed the lint (§2), or the spec check stopped (§5: two parts of the spec disagree, a difference that is not small, a piece that could not be built, or items left after the third reading) |
 | `review` | the review ended for a person (§5 rule 8; the record's `end` says which ending) |
-| `tests` | a weakened test the change could not pass without (§6, after the third restore attempt) |
+| `tests` | a weakened test the change could not pass without (§6, after the third restore attempt), or that the spec takes away; at `tech-lead` or `product-owner`, only after §6 step 7's fresh decider did not license it |
 | `mutation` | mutation testing stopped: a run that failed twice, or survivors that change logic left after the third run that gives counts. The plugin no longer runs mutation testing; only the plugin's own source repo, for its own scripts, stops this way, and adopting repos never do |
 | `silent` | a review went silent twice (`review.md` rule 9) |
 | `verify` | verification gave up (`/gogogo:auto-dev` §4's bound) |
@@ -235,7 +237,8 @@ repo's own command merges instead, and its own checks stand. In order:
    must contain the base as it is now, which this command checks:
    `git merge-base --is-ancestor origin/<base> HEAD`. When it fails, the base
    moved while the issue was built: do *The base moved*, below, before recording anything. Once it
-   holds, with the verification and gates passed: `<verified sha>` =
+   holds, with the verification and gates passed and the review reached the
+   latest commit (§5 rule 12): `<verified sha>` =
    `git rev-parse HEAD`, `<verified base>` = `git rev-parse origin/<base>`.
 3. **Closing references.** The check under *Name the issue without closing it*.
 4. **Wait for the checks, on every PR merge**, in the foreground:

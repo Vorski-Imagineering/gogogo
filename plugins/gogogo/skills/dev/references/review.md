@@ -7,7 +7,7 @@ Part of `/gogogo:dev`. Read it in full. Section names and § numbers here are `S
 - First, the change against its spec
 - A round
 - Which findings are applied
-- Three attempts per finding
+- Attempts per finding
 - No flip-flops
 - Late findings
 - A small addition that goes wrong is removed
@@ -49,6 +49,10 @@ change for bugs. In order:
   - `missing`: nothing in the change does it. `differs`: the change does it
     another way than the item says; the note gives the spec's words and what
     the change has.
+  - An `F:` item the change built at another path is answered
+    `F:<planned path> | differs | <actual path> | <why>`, the actual path
+    being one the list printed as `outside:`. Every other `F:` item gets no
+    line.
   - `na`: only for what cannot be seen in the change (a run in a lane no test
     reaches, another repo), with the reason.
   - `met` and `differs` on a `D`, `T` or `A` item always have evidence. An
@@ -78,7 +82,9 @@ change for bugs. In order:
   - `differs`, and matching the spec is not possible or would be wrong, and
     the difference is small (it touches no Hard Stop item, adds no
     user-visible behaviour, setting or message the spec does not have, and
-    stays inside the files the spec lists) → keep it and declare it in §7;
+    stays inside the files the spec lists (a declared move counts as inside when
+    the actual path is under the same top-level folder as the planned one)) →
+    keep it and declare it in §7;
   - any other `differs`, and a `missing` item that cannot be built → the
     issue stops for a person (§8);
   - an `outside` file → take it out of the change, or keep it when a spec
@@ -109,7 +115,9 @@ Then the review, by these rules:
    spec or a rule in `CLAUDE.md`, breaks something that worked, or has a bug
    with a concrete triggering case, saying when it can how a real user or run
    reaches it in production, and to name any code, test or guard the
-   change has that the spec does not need. From round 2, also give it the findings
+   change has that the spec does not need. When a finding would change how a
+   check, filter or reader decides, it names the spec's line for that rule, or
+   says it found none. From round 2, also give it the findings
    already declined, one line each, and tell it not to raise them again.
 2. **Which findings are applied.** Take the first test a finding meets. A
    reviewer's own label ("correctness", a severity) does not change which
@@ -141,19 +149,46 @@ Then the review, by these rules:
    ships, with evidence a reader can open (a `file:line`, a documentation link,
    a record), the finding is test 7 and is declined as `hypothetical`, and its
    Declined line in the report gives that evidence. A claim with no evidence,
-   or simply finding no path, declines nothing: the finding stays test 3. A
-   finding that also meets test 1, 2 or 4 needs no line and is never declined
-   by one, so "no client we ship does that" never declines a security hole or
-   lost data. The rule holds under `review=until-clean`.
-3. **Three attempts per finding.** From round 2, a finding that meets tests 1
-   to 4 means a correction was wrong; it belongs to the finding that
-   correction was for. The second attempt says what the first got wrong and
-   is smaller than the first: it takes out or narrows what the first attempt
-   added, and only when no smaller fix meets the finding does it take a
-   different approach. Never a patch on the patch. A third attempt does the
-   same. When a round finds such a defect in the third attempt, the issue
-   stops for a person, with the three attempts and what each got wrong in the
-   report. Under `review=until-clean` (`/gogogo:dev` §1) there is no attempt
+   or simply finding no path, declines nothing: the finding stays test 3.
+   Except a new finding in a correction (rule 3), which needs evidence that
+   it is met. A finding that also meets test 1, 2 or 4 needs no line and is
+   never declined by one, so "no client we ship does that" never declines a
+   security hole or lost data. The rule holds under `review=until-clean`.
+
+   **The spec's own wording.** Before the reach line, and before changing
+   anything for a finding that would be test 3 and would change how a check,
+   filter, condition or reader decides something, find the spec's own words
+   for that rule (a Design item, a Verify step, a test case). When they name
+   the finding's case, or clearly cover it, the finding is test 7, declined as
+   `settled`. When the spec has words for the rule but none that cover the
+   case, the finding is test 5. Either way its line in the report names the
+   item and quotes its words. A finding that also meets test 1, 2 or 4 is
+   never moved by this. It applies to a new finding in a correction (rule 3)
+   too.
+3. **Attempts per finding.** From round 2, a finding that meets tests 1
+   to 4 in what a correction changed is one of two kinds:
+   - **Again**: the correction does not meet the finding it was for: that
+     finding's own case (the input it was raised on) still fails. It is the
+     next attempt at that finding.
+   - **New**: the correction meets the finding it was for, and the round
+     found a different case (another input) in the lines the correction
+     added or changed, even when it shows the same symptom. It
+     is a new finding with its own attempts. When it would be test 3,
+     it is applied only when its reach line names how a real user or run
+     meets it, with evidence a reader can open (a `file:line`, a record, a
+     device, browser or input the repo documents as supported); otherwise it
+     is declined as `hypothetical` and listed as a follow-up.
+
+   When the round cannot tell which kind, it is again. The second attempt
+   says what the first got wrong and is smaller than the first: it takes out
+   or narrows what the first attempt added, and only when no smaller fix
+   meets the finding does it take a different approach. Never a patch on the patch. Each later attempt does the
+   same. When a round finds an *again* defect in the last attempt the limit
+   allows, the issue stops for a person, with the attempts and what each got
+   wrong in the report. The limit is, first that applies: no limit under
+   `review=until-clean`; the number an `/gogogo:auto-dev` run was started with
+   (`--attempts <n>`); the profile's `review.attempts`; 3. Rule 7's prose
+   limit and rule 8's breaker do not change with it. Under `review=until-clean` (`/gogogo:dev` §1) there is no attempt
    limit: each attempt still says what the last got wrong and takes a
    different approach.
 4. **No flip-flops.** A finding that would undo a correction made in an
@@ -164,8 +199,8 @@ Then the review, by these rules:
    the issue stops for a person, who decides.
 5. **Late findings.** From round 2, a finding about something no correction
    touched is declined as `late` and listed as a follow-up, unless it meets
-   test 2, 3 or 4, in which case it is a new finding with its own three
-   attempts.
+   test 2, 3 or 4, in which case it is a new finding with its own
+   attempts (rule 3).
 6. **A small addition that goes wrong is removed.** When a later round finds a
    defect in something applied as `added`, the addition is taken out and
    listed as a follow-up.
@@ -180,16 +215,22 @@ Then the review, by these rules:
    ended. No prose file gets a fourth round. Its other findings from the
    second round on are declined and listed as follow-ups. Code files follow
    rules 3 to 6. Under `review=until-clean`, a prose file gets as many rounds
-   as it takes, and its fixes are reviewed as code's are (rules 3 to 6).
+   as it takes, and its fixes are reviewed as code's are (rules 3 to 6),
+   unless three of its rounds in a row each apply more re-fixes than new fixes
+   (`refix` above `applied - refix` for that file's round). Then the review
+   ends `prose` and the issue stops for a person, the report naming the three
+   rounds and their counts, and the last round's corrections marked
+   unreviewed: a page that cannot be run tends to fix its own fixes.
 8. **How a review ends.** `clean`: a round applies nothing. For a person
    (§8): `third-attempt` (rule 3), `reversal` (rule 4), `unfixable` (a
    finding that meets tests 1 to 4 and cannot be fixed), `prose` (rule 7).
    And `breaker`: when round 13 ends and the review has not, the issue stops
    for a person and the report says the loop itself misbehaved. There is no
    other limit on rounds. Under `review=until-clean`, `third-attempt`,
-   `unfixable`, `prose` and `breaker` are not ends: the review ends `clean`,
-   `reversal`, or `silent` (rule 9), and a finding that cannot be fixed is
-   attempted again with a different approach.
+   `unfixable` and `breaker` are not ends, and `prose` is one only by rule 7's
+   re-fix brake: the review ends `clean`, `reversal`, `silent` (rule 9), or
+   `prose` by that brake, and a finding that cannot be fixed is attempted
+   again with a different approach.
 9. **A silent review.** A review whose transcript has not been written for 20
    minutes is stopped and started again once, on the same range; the issue's
    review section names the restart. A restart does not count toward round 13
@@ -214,6 +255,27 @@ Then the review, by these rules:
     a run that commits, committed with them before the next round's range is
     taken). When the change is still larger, the round's line in the report
     says in a few words what grew it. The sizes go in the record as `size`.
+12. **Commits after the clean round.** Before the report (§7), and before any
+    merge (step 2 of the merge procedure, which records the verified commit, or
+    a `merge-script` repo's own merge command), check that the review reached
+    the latest commit. In a run that commits, take the last round's range's
+    upper end as `<reviewed>`, `git fetch origin`, and list
+    `git rev-list --no-merges <reviewed>..HEAD ^origin/<base>`. In a run that
+    does not commit, list the files changed since the last round. Nothing listed: the review
+    stands. Otherwise review those commits (or files) in one more round at
+    `precise`, as a correction round under rules 1 to 11, with rule 8 deciding
+    how it ends; for rule 5 the listed commits are the previous round's
+    corrections. Its line in the report names the commits and what made each (a
+    restored test, a fix after a failed verification or gate, a regenerated
+    file). When it applies anything, the full run, the test comparison (§6) and
+    the gates run again, and this rule is checked again after them. Commits from
+    the base are not listed; a base that moved follows *The base moved*. When
+    §3 to §6 run in a subagent (an authorisation with `model` or `effort`), the
+    subagent also checks this rule at the end of §6 and, in a run that
+    commits, returns its last reviewed commit, which the session that started
+    it takes as `<reviewed>` until it runs a round of its own; in a run that
+    does not commit, that session lists the files changed since its own last
+    round, or, before it has run one, since the subagent returned.
 
 When the spec moves content unchanged, findings about that content are not
 part of the move: list them in the report as follow-ups. A finding there that

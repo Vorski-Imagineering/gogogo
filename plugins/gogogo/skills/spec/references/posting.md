@@ -33,12 +33,22 @@ order, checking each step before starting the next:
    (*Before you write* § 0) at once: the issue starts here.
 1. **Save the current body to the scratchpad before anything else**, and
    check nobody changed the issue since it started:
-   `gh issue view <N> --repo <tracker.issues_repo> --json body,labels > <scratch>/issue-<N>-now.json`,
+   `gh issue view <N> --repo <tracker.issues_repo> --json body,labels,comments > <scratch>/issue-<N>-now.json`,
    then write its body, from that same read, to `<scratch>/issue-<N>-original.md`
    (`python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])' < <scratch>/issue-<N>-now.json > <scratch>/issue-<N>-original.md`).
-   Confirm the file is non-empty (unless the issue body is empty). Then
-   compare `body` and the set of label names with `issue-<N>-start.json`
-   (*Before you write* § 0). Comments and `updatedAt` are not compared.
+   Confirm the file is non-empty (unless the issue body is empty).
+   First list the comments added since the issue started: those in
+   `issue-<N>-now.json` whose `url` is not in `issue-<N>-start.json`'s
+   `comments` (a start snapshot with no `comments` counts every comment as
+   new). Any found, before the body is compared: post nothing and add no
+   label. Show each one (author, time, link, its first lines) and ask:
+   **post anyway** or **stop**. *Post anyway*: go on to the body comparison
+   below, and the reply names each comment. *Stop*, a decline, or no person to ask: stop this issue, say it
+   was commented on meanwhile, and name the draft's scratchpad path; in a run
+   of several, its final-report line is
+   *skipped: commented on meanwhile*.
+   Then compare `body` and the set of label names with `issue-<N>-start.json`
+   (*Before you write* § 0). `updatedAt` is not compared.
    - The same: go on to step 2.
    - Different: post nothing and add no label. Show the person what changed
      (a diff of the two bodies, and the labels added or removed), then ask:
@@ -68,15 +78,36 @@ order, checking each step before starting the next:
    - any path outside this checkout: absolute (`/Users/`, `/home/`, `/tmp/`,
      `/private/`, `C:\`), home-relative (`~/`), or into another checkout
      (`../<folder>`). A path inside the checkout, relative to its root, and a
-     placeholder such as `<scratch>` are kept;
+     placeholder such as `<scratch>` are kept, unless a link is on the path.
+     A link is on it when, run from the checkout root, for the path or one of
+     its leading folders (its `.` and `..` segments resolved first, without
+     following a link, and no `./` at the start or trailing slash), `test -L`
+     succeeds or `git -c core.quotePath=false --literal-pathspecs ls-files -s -z -- <that path>`
+     prints an entry for that exact name with mode `120000`. A path with a
+     link on it is a path into another checkout, except, when the target is
+     `tracker.issues_repo` (not a related repo's tracker), one where that same
+     git read prints each such link with mode `120000`: a link this repo
+     commits. That path is kept, and every segment
+     of it still answers to the names rule below, for private names; a folder
+     under the link is not, by being there, from outside this checkout. A
+     path that leaves the checkout once its `..` segments are resolved
+     (without following a link) is a path into another checkout, even
+     through a link this repo commits;
    - every repo, project, client, product or folder name from outside this
      checkout, except `tracker.issues_repo`, `tracker.code_repo`, and tools
      and products anyone would know as public;
    - hostnames and IP addresses, except inside a link the next rule keeps;
    - links, except into `tracker.issues_repo` or `tracker.code_repo`, under
-     an `environments` entry's `url` in the profile, or to a public product's
-     documentation or public project page. A shared, preview, signed or
-     secret link is removed wherever it points;
+     an `environments` entry's `url` or one of its `other_urls` in the profile,
+     to a public product's documentation or public project page, or to a page
+     cited as a source in `## Context` (the `**Prior work.**` paragraph of
+     *Before you write* § 7 included) that this run opened without signing in
+     (a search or a fetch with no credentials, so anyone can read it; not a
+     paywalled paper, a members-only post or a private forum). A Prior work
+     source whose link this step removes loses the link and keeps its one-line
+     summary. A shared, preview, signed or secret link is removed wherever it
+     points. The rule on names above and the token rule below apply inside a
+     kept link too;
    - anything that looks like a token or key, and email addresses;
    - people's names (use their role);
    - anything else not known to be safe to publish.
@@ -189,10 +220,14 @@ order, checking each step before starting the next:
    `**Why <ref> must ship first:** <what needs it live in production>`,
    with `<ref>` written as on the `**Blocked by:**` line. Either wait is
    never a stop in `## Verification`, an Approvals row, or a step waiting
-   for a person's comment: a gate is for a person's judgement only. For each ref on the
+   for a person's comment: a gate is for a person's judgement only. When a ref
+   on the line is a tracking issue (one that stays open by design) and the
+   blocked work waits only for a merge, the ref is marked `(merged: #<pr>)`, or
+   `(merged: <branch>)` when no pull request exists yet, instead of left bare;
+   never both marks on one ref. For each ref on the
    spec's `**Blocked by:**` line in `## Context` (none: skip this step without
    a word), run `<tracker.tool> block <N> --by <ref>`, the ref without its
-   `(shipped)` mark (for `shared`,
+   mark, `(shipped)` or `(merged: …)` (for `shared`,
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tracker.py" block <N> --by <ref>`). It
    sets GitHub's "blocked by" link and reads it back from the blocker's side.
    Report each result. A non-zero exit is reported and does not withhold the
@@ -218,10 +253,11 @@ order, checking each step before starting the next:
    A spec that stops at a gate is still worth posting; it just is not ready
    until the gate is cleared.
 
-   Then take the start snapshot again (*Before you write* § 0): the body and
-   labels are now this run's own, so a later pass through Posting in this
+   Then take the start snapshot again (*Before you write* § 0): the body,
+   labels and comments are now this run's own, so a later pass through Posting in this
    run does not read them as someone else's change.
-9. **Move the card to the queue.** Only when step 8 applied the label, the
+9. **Move the card to the queue.** Only when step 8 applied the label (or rule 3 of
+   *Several issues in one run* skipped the issue as ready already), the
    profile has both `tracker.tool` and `tracker.queue`, and `tracker.queue` is
    one of the board's columns (`<tracker.tool> fields --check` lists them);
    otherwise skip this step without a word. In a run of several issues
@@ -240,6 +276,18 @@ order, checking each step before starting the next:
       move it. Say which column it is in and that it was left there, because
       someone may be working on it or it has shipped. A setting the profile
       lacks names no column.
+   4a. **Where it goes.** From the `blocked by: <ref> (<state>, <place>)` lines
+      of 9.1's read: a line whose ref the spec's `**Blocked by:**` line marks
+      `(shipped)` is ignored; every other line with state `open` and a
+      `<place>` other than `tracker.queue` keeps the card out of the queue (a
+      `<place>` that cannot be read counts as outside); lines with state
+      `merged` or `dropped`, or `open` in `tracker.queue`, do not. When none
+      keeps it out, items 5 and 6 move the card to `tracker.queue`. When one
+      does, they move it to the board's single column whose name contains
+      `backlog` (ignoring case and emoji, from `<tracker.tool> fields`), the
+      label stays, and with none or several such columns, or when the card is
+      already in that column, the card is left where it is. A card already in
+      the queue (item 3) is not moved out.
    5. When the issue has no card: for `tracker.tool` `shared`, run
       `move <N> --to "<tracker.queue>" --add-missing`. For any other tool, say
       the issue has no card on the board and leave it.
@@ -251,6 +299,9 @@ order, checking each step before starting the next:
       and name its column (*already in `<tracker.queue>`* when it is there),
       and leave it. On any other exit, say the move failed, give its message,
       and leave the card. The label stays: it describes the spec, not the card.
+      For a card kept out of the queue, the report is
+      `#<N>: kept out of <tracker.queue> by <ref> (<place>); moved to <backlog column>. Run /gogogo:spec <N> again once it is queued or merged.`,
+      or `…; left in <column>` when it was left. With several blockers, each `<ref> (<place>)` is joined by `and`.
 
    Nothing in this step asks the user anything.
 

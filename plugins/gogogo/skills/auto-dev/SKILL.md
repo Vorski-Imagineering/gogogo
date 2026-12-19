@@ -17,18 +17,17 @@ gates → merge → verify the merge → report → next.**
 
 ## Triage-only mode
 
-When invoked with `--triage-only` (or asked for a preview), do the preflight
-checks that read (not the ones that need a browser or bypass mode), run §1 and
-§2, and stop. Report every issue in the queue with **take** or **skip** and the
-reason, citing the Approvals row or the missing decision. A card without the
-ready label whose spec passed the lint (§1) is `take (no ready label; spec lint
-passed; the label would be added)`; one that failed is `skip` with §1's reason.
-When preflight 2 would stop the run, report that stop: the run would take nothing.
-For each issue taken, also run §3's `issue_work.py` (after `git fetch origin`)
-and report the outcome §3 would take: `continue on <branch>` (with its PR, if
-any), or §3's skip reason.
-Per issue, name each comment `/gogogo:dev` §2 would fold in or stop on, with
-its link; triage-only folds nothing.
+When invoked with `--triage-only` (or asked for a preview), do the preflight checks that read (not the
+ones that need a browser or bypass mode), run §1 and §2, and stop. Report every issue in the queue with
+**take** or **skip** and the reason, citing the Approvals row or the missing decision. A card without the
+ready label whose spec passed the lint (§1) is `take (no ready label; spec lint passed; the label would be
+added)`; one that failed is `skip` with §1's reason. When preflight 2 would stop the run, report that stop:
+the run would take nothing. For each issue taken, also run §3's `issue_work.py` (after `git fetch origin`)
+and report the outcome §3 would take: `continue on <branch>` (with its PR, if any), or §3's skip reason.
+Per issue, name each comment `/gogogo:dev` §2 would fold in or stop on, with its link;
+triage-only folds nothing. Started with `--attempts <n>` (a whole number of 1 or more), each issue's
+review uses `n` attempts per finding (`/gogogo:dev` §5 rule 3); any other value stops the run before it
+takes anything, naming the argument. Triage-only reports print `attempts: <n> (from run|profile|default)`.
 Create no branch, move no card, add no label, post nothing, send no message.
 
 ## Before anything: preflight
@@ -44,8 +43,7 @@ Any `warning:` line the check printed goes, verbatim, at the top of your report 
 `<tracker.tool>` below means the profile's `tracker.tool`; when that is
 `shared`, it is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tracker.py"`.
 
-Then confirm all of these before touching an issue. Discovering a gap mid-run
-means finished work sits unverified while you go and ask.
+Then confirm all of these before touching an issue: a gap found mid-run leaves finished work unverified while you go and ask.
 
 1. **The tree is clean.** Uncommitted changes are not yours to commit or
    discard. Stop and ask.
@@ -79,8 +77,8 @@ means finished work sits unverified while you go and ask.
    sh "${CLAUDE_PLUGIN_ROOT}/scripts/require_unattended.sh"
    ```
    It fails closed. Do not look for a way around it. On a failure, stop before
-   any issue and tell the user to restart the session with
-   `claude --permission-mode bypassPermissions`.
+   any issue and give the user the check's last lines: switch the mode once with
+   Shift+Tab and run again, or restart a background job with `claude --permission-mode bypassPermissions`.
 7. **The board has the columns this run moves cards into:**
    `<tracker.tool> fields --check` must exit 0, and every column in the
    profile's `stages` and `tracker.columns` must be in its output. A missing
@@ -132,7 +130,9 @@ means finished work sits unverified while you go and ask.
    fixed. Triage-only mode runs it too, since it only reads.
 14. **The profile's `preflight.extra`**, each as it says. A check that says
    "report only" is reported and never acted on.
-15. **Run PRs merged after their run** (only when `integration.strategy` is
+15. **The installed plugin is current, reported, not acted on:** `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plugin_freshness.py"`.
+   A line it prints goes at the top of the run report; it never stops the run. Triage-only runs it too.
+16. **Run PRs merged after their run** (only when `integration.strategy` is
    `run-branch-pr` and the profile has `tracker.tool`): move the cards a
    late-merged run PR carried, as `references/merge.md` *Cards a late-merged
    run PR carried* says, and no others. Its lines go at the top of the run
@@ -160,7 +160,7 @@ means finished work sits unverified while you go and ask.
 
 A non-zero exit is a **stop**, never an empty column: the tool refuses to print
 a list it could not reconcile. Outside triage-only mode, the first time this
-list is read successfully in a run, send the *run started* message (§8),
+list is read successfully in a run, start the run log (`scripts/run_log.py` and `references/run-log.md` in this plugin) and send the *run started* message (§8),
 counting every row, labelled or not. Work only rows that are issues. Their order, and the
 rows skipped as blocked by another issue, are in `references/blocked.md` (read it in full).
 
@@ -190,11 +190,11 @@ issue whose answer sits in such a comment is taken, not skipped. Here a fold
 that stops the issue is a skip: reason `decision`, or `lint` when the folded
 body fails the lint. An issue is workable here only if every
 decision it depends on of a kind the level asks about is answered **in the
-body**, once folded in. Skip and record, never guess,
-when it has an open decision of a kind the profile's `independence` asks about
-(§ *Who decides* in `/gogogo:spec`), not answered in the body, a Hard Stop no
-Approvals row names, or a two-licence change whose apply row is missing (that
-one is buildable: build and test it, then stop that issue before applying).
+body**, once folded in. Skip and record, never guess, when it has an open decision
+of a kind the profile's `independence` asks about (§ *Who decides* in `/gogogo:spec`),
+not answered in the body, two spec items that certainly cannot both hold (`/gogogo:dev`
+§2), a Hard Stop no Approvals row names, or a two-licence change whose apply row is
+missing (that one is buildable: build and test it, then stop that issue before applying).
 
 **Hand back a skip.** Every skip from §1's lint and from this section, outside
 triage-only mode, once per issue per run: a later pass that reads the issue
@@ -210,17 +210,16 @@ apply row is missing, which is built and then stopped (§4), not skipped:
    then put the card back in `<tracker.queue>` with the ready label).
    Directly under it, on its own line:
 
-   `<!-- gogogo:skip v=1 reason=<lint|nospec|decision|hard-stop> session=<id|unknown> -->`
+   `<!-- gogogo:skip v=1 reason=<lint|nospec|decision|hard-stop|blocked> session=<id|unknown> -->`
 
    | reason | when |
    |---|---|
    | `lint` | no ready label, and `spec_lint.py` failed or withheld it (§1); or a body §2 folded comments into failed it |
    | `nospec` | a feature with no analysis pass (`/gogogo:dev` §2) |
-   | `decision` | an open decision of a kind the level asks about, not answered in the body |
+   | `decision` | an open decision of a kind the level asks about, not answered in the body, or two spec items that certainly cannot both hold (a pair whose item is a Hard Stop no row approves stays `hard-stop`) |
    | `hard-stop` | a Hard Stop no Approvals row names |
 
-   No review record and no stop marker on this comment: a skip is not a stop.
-   The comment names no hostname.
+   No review record and no stop marker on this comment: a skip is not a stop. The comment names no hostname.
 2. Then remove `tracker.ready_marker` when the issue has it
    (`gh issue edit <n> --repo <tracker.issues_repo> --remove-label "<tracker.ready_marker>"`).
 3. Then `<tracker.tool> move <n> --to needs_human` (the role key, so the card
@@ -299,7 +298,7 @@ by the run* for §8 and §9.
   and go on to the next issue. One stubborn issue does not end the run. **An issue abandoned or
   skipped in this run is not taken again in the same run**, even when §1 lists
   it again.
-  A row passed over as blocked (`references/blocked.md`) is not skipped in this sense.
+  A row passed over as blocked (`references/blocked.md`) is not skipped in this sense, at the close either (rule 8 parks it).
 - **A weakened test** that `/gogogo:dev` §6 cannot restore within its bound
   stops **that issue**, as for verification that gave up: commit the attempts
   to its branch, marked stopped in the commit message, push it, leave it
@@ -386,7 +385,7 @@ no credentials, so call it the same way in every repo. The events:
 
 - `run_started`, once preflight has passed and §1 has read the queue: `{"event": "run_started", "host": "<hostname>", "count": <k>, "queue": "<tracker.queue>"}`;
 - `issue_skipped`, the first time an issue is skipped in this run, not on later passes: `{"event": "issue_skipped", "issue": <n>, "title": "<title>", "reason": "<reason>", "column": "<tracker.columns.needs_human>"}`, with `column` only when *Hand back a skip* moved the card (leave it out for the label failure or a failed move).
-  A row passed over as blocked by another issue sends no `issue_skipped`;
+  A row passed over as blocked by another issue sends no `issue_skipped`, at the close either;
 - `issue_started`: `{"event": "issue_started", "issue": <n>, "title": "<title>"}`;
 - `issue_merged`, after the issue's merge is verified: `{"event": "issue_merged", "issue": <n>, "title": "<title>", "sha": "<short sha>", "column": "<the column the card moved to>"}`;
 - `needs_you`, for an issue taken and then stopped, never for a triage skip (its skip event says it): `{"event": "needs_you", "issue": <n>, "title": "<title>", "reason": "<the Needs-you line>", "column": "<tracker.columns.needs_human>"}`;
@@ -408,7 +407,7 @@ every issue taken with its outcome and merge commit (and *label added by
 the run* for each one §2 labelled), every issue skipped with the reason and its column, anything left half-done with its branch, every other card
 moved to `tracker.columns.needs_human` (taken, then stopped) with its Needs-you line, the reverted
 fixes and the stranded
-work from preflight, anything the profile's `stop.extra` checks raised, and
+work from preflight, anything the profile's `stop.extra` checks raised, the `IN PROGRESS` block (`references/in-progress.md`), and
 the `notify failed` lines §8 says are due. It also lists every
 `**Suspected gogogo fault:**` line written in this run (form and rules in
 `references/gogogo-faults.md` in this plugin), each with its issue's link; a
@@ -421,7 +420,8 @@ When the run's final PR is still open at the close, the report also gives its
 to move it once that PR is merged.
 
 When the profile sets `related_repos` and `tracker.tool` is `shared`, the report ends with the RELATED block as
-`/gogogo:status` draws it (`skills/status/SKILL.md` in this plugin, § *Shape*, *Related repos*), from one close read, whose exit 0
+`/gogogo:status` draws it (`skills/status/SKILL.md` in this plugin, § *Shape*, *Related repos*; per related repo, a `waiting there:` line for cards here that wait on that repo
+and a `waiting here:` line for that repo's issues that wait on cards here), from one close read, whose exit 0
 stands for status's `fields` and `list`: `<tracker.tool> list --issues-only --open-only --json`. A non-zero exit puts `RELATED  unreadable:
 tracker.py exited <n>: <its last stderr line>` in its place, and the run closes as before. No read and no block otherwise.
 

@@ -154,6 +154,46 @@ class Line(unittest.TestCase):
         self.assertEqual(list(obj), ["systemMessage"])
         self.assertEqual(obj["systemMessage"], LINE.format(name="myrepo"))
 
+    def test_a_behind_install_adds_its_note_before_the_pointer(self):
+        repo = repo_with_profile()
+        with mock.patch.object(session_status.plugin_freshness, "freshness",
+                               return_value="gogogo 116bc64 is 2 commits behind: X"):
+            _, out, _ = run_main(repo, Board())
+        self.assertEqual(message(out), LINE.format(name="myrepo").replace(
+            " — /gogogo:status", " · gogogo 116bc64 is 2 commits behind: X — /gogogo:status"))
+        with mock.patch.object(session_status.plugin_freshness, "freshness", return_value=None):
+            _, out, _ = run_main(repo, Board())
+        self.assertEqual(message(out), LINE.format(name="myrepo"))
+
+    def test_the_note_read_gets_what_is_left_of_the_budget_and_nothing_after_it(self):
+        repo = repo_with_profile()
+        for left, called in ((15.0, True), (0.5, True), (0.0, False)):
+            clock, board = Clock(), Board()
+
+            def run(cmd, _board=board, _clock=clock, _left=left, **kw):
+                done = _board(cmd, **kw)
+                if cmd[0] == "gh":  # the last board read: leave `_left` of the 15 s budget
+                    _clock.now = 1000.0 + 15 - _left
+                return done
+
+            with mock.patch.object(session_status.plugin_freshness, "freshness", return_value=None) as fresh:
+                run_main(repo, run, clock)
+            self.assertEqual(fresh.called, called, left)
+            if called:
+                self.assertEqual(fresh.call_args.args[3], left)
+                self.assertIs(fresh.call_args.args[2], run)
+
+    def test_the_note_is_checked_for_the_project_folder_the_session_opened_in(self):
+        repo = repo_with_profile()
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(repo)}), \
+                mock.patch.object(session_status.plugin_freshness, "freshness", return_value=None) as fresh:
+            with redirect_stdout(io.StringIO()):
+                session_status.main(run=Board(), clock=Clock())
+        self.assertEqual(fresh.call_args.args[1], repo)
+        with mock.patch.object(session_status.plugin_freshness, "freshness", return_value=None) as fresh:
+            run_main(repo, Board())
+        self.assertEqual(fresh.call_args.args[1], repo)
+
     def test_reads_through_the_profile_with_a_time_limit(self):
         repo = repo_with_profile()
         board = Board()

@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -39,6 +40,12 @@ class QueueSelection(unittest.TestCase):
         select = section(self.text, "1. Select the queue")
         for name in ("tracker.ready_marker", "spec_lint.py", "--json"):
             self.assertIn(name, select)
+
+    def test_preflight_six_names_shift_tab(self):
+        # gogogo#310: the skill's advice on a failed mode check matches the script's.
+        item = self.text.split("\n6. **Unattended mode.**")[1].split("\n7. **")[0]
+        for name in ("Shift+Tab", "--permission-mode bypassPermissions"):
+            self.assertIn(name, item)
 
     def test_the_lint_verdict_is_named(self):
         self.assertIn("label: apply", self.text)
@@ -204,6 +211,24 @@ class ReviewWait(unittest.TestCase):
         self.assertEqual(self.bash(self.blocks[1].replace("<agent>", str(agent))), "finished")
         self.assertEqual(self.bash(self.blocks[2].replace("<agent>", str(agent))), "ok")
 
+    def test_the_final_text_lands_before_the_read(self):
+        """gogogo#257: the final text reaches the transcript just after the state file says finished."""
+        def line(text):
+            return json.dumps({"message": {"role": "assistant", "content": [{"type": "text", "text": text}]}}) + "\n"
+        agent = self.tmp / "agent-a"
+        agent.with_name("agent-a.meta.json").write_text('{"finished":true}')
+        transcript = agent.with_name("agent-a.jsonl")
+        transcript.write_text(line("earlier remarks"))
+
+        def append_final():
+            with transcript.open("a", encoding="utf-8") as f:
+                f.write(line("the findings"))
+        late = threading.Timer(0.3, append_final)
+        late.start()
+        self.addCleanup(late.cancel)
+        self.assertEqual(self.bash(self.blocks[1].replace("<agent>", str(agent))), "finished")
+        self.assertEqual(self.bash(self.blocks[2].replace("<agent>", str(agent))), "the findings")
+
     def test_the_reader_prints_the_last_assistant_text(self):
         def line(role, content):
             return json.dumps({"message": {"role": role, "content": content}})
@@ -230,6 +255,15 @@ class Independence(unittest.TestCase):
                 self.assertIn(name, text, f"{skill.parent.name}: {name}")
 
 
+class RelatedBlock(unittest.TestCase):
+    """The close report's RELATED paragraph names the block's two lines (gogogo#277)."""
+
+    def test_the_paragraph_names_waiting_there_and_waiting_here(self):
+        para = next(p for p in SKILL.read_text(encoding="utf-8").split("\n\n") if "RELATED  unreadable:" in p)
+        for line in ("`waiting there:`", "`waiting here:`"):
+            self.assertIn(line, para)
+
+
 class TakeWithFrom(unittest.TestCase):
     """§3 takes the card with `move --from` before it branches (gogogo#101)."""
 
@@ -252,6 +286,31 @@ class TakeWithFrom(unittest.TestCase):
 
     def test_a_failed_branch_moves_the_card_back_from_in_progress(self):
         self.assertIn("--from in_progress", self.step)
+
+
+class NamedBranch(unittest.TestCase):
+    """§3 skips when the body names a branch issue_work.py could not mark, before the one-candidate rule (gogogo#374)."""
+
+    SCRIPT = SKILL.parents[2] / "scripts" / "issue_work.py"
+
+    def setUp(self):
+        self.step = " ".join(moved(BRANCH).split())
+
+    def test_the_skip_quotes_the_notes_the_script_prints(self):
+        source = self.SCRIPT.read_text(encoding="utf-8")
+        notes = re.findall(r'notes\.append\(f"(the issue body names [^"]*)"', source)
+        self.assertEqual(len(notes), 2, notes)
+        for note in notes:
+            words = re.split(r"\{[^}]*\}", note)
+            quoted = "<b>".join(words) if "which is not a candidate" in note else words[0].rstrip("(") + "(...)"
+            self.assertIn(f"`{quoted.strip()}`", self.step)
+
+    def test_the_skip_comes_before_the_one_candidate_rule(self):
+        skip = self.step.index("not a candidate` or")
+        one = self.step.index("exactly one `candidate:` line and no `fork PR` line")
+        fresh = self.step.index("exit 0: take the card and branch")
+        self.assertLess(skip, one)
+        self.assertLess(skip, fresh)
 
 
 class WorktreeSweep(unittest.TestCase):
@@ -285,6 +344,15 @@ class Workspace(unittest.TestCase):
         for name, text in (("dev §4", section(dev, "4. Change")), ("auto-dev §3", moved(BRANCH))):
             for word in ("integration.workspace", "git worktree add"):
                 self.assertIn(word, text, name)
+
+    def test_kept_worktree_checks(self):
+        # gogogo#302: a stopped issue's kept worktree is continued, after four checks.
+        text = BRANCH.read_text(encoding="utf-8")
+        kept = text.split("### A worktree already there")[1]
+        for word in ("git worktree list --porcelain", "status --porcelain", "--left-right --count",
+                     "--ff-only", "Never delete, reset or stash"):
+            self.assertIn(word, kept)
+        self.assertNotIn("never reuse or delete it", text)
 
     def test_auto_dev_preflight_reads_the_setting(self):
         preflight = section(SKILL.read_text(encoding="utf-8"), "Before anything: preflight")
@@ -365,6 +433,56 @@ class ShipWait(unittest.TestCase):
             self.assertIn(words, text)
 
 
+class MergedMark(unittest.TestCase):
+    """gogogo#348: a tracking issue is not a blocker once the merge the spec names is on the base."""
+
+    def test_rule_9_names_the_check(self):
+        text = (SKILL.parent / "references" / "blocked.md").read_text(encoding="utf-8")
+        rule = " ".join(text.split("\n9. **")[1].split())
+        for words in ("(merged:", "verify_merged.py", "--head", "counts as merged"):
+            self.assertIn(words, rule)
+
+
+    def test_dev_does_not_stop_a_row_rule_9_took(self):
+        """A taken row is not blocked again by dev's own readiness and merge-time reads."""
+        dev = SKILL.parent.parent / "dev"
+        for path in (dev / "SKILL.md", dev / "references" / "hand-back.md"):
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("(merged:", text, path.name)
+            self.assertIn("rule 9", text, path.name)
+
+
+class BlockedHandedBack(unittest.TestCase):
+    """gogogo#345, #373: a row still blocked at the close is parked, never handed back."""
+
+    def test_a_row_still_blocked_is_handed_back_at_the_close(self):
+        text = (SKILL.parent / "references" / "blocked.md").read_text(encoding="utf-8")
+        numbers = [int(n) for n in re.findall(r"^(\d+)\. \*\*", text, re.M)]
+        self.assertEqual(numbers, list(range(1, 10)))
+        rule = " ".join(text.split("8. **")[1].split("\n9. **")[0].split())
+        for words in ("backlog", '--from "<tracker.queue>"', "ready label", "/gogogo:spec <n>", "run closed",
+                      "triage-only"):
+            self.assertIn(words, rule)
+        self.assertNotIn("Hand back a skip", rule)
+
+    def test_the_skip_reasons_have_no_blocked_row(self):
+        self.assertNotRegex(SKILL.read_text(encoding="utf-8"), r"(?m)^\s*\| `blocked` \|")
+
+    def test_run_closed_does_not_count_parked_rows(self):
+        closed = SKILL.read_text(encoding="utf-8").split('"event": "run_closed"')[1].split("\n")[0]
+        self.assertNotIn("rule 8", closed)
+
+
+class BoardOrder(unittest.TestCase):
+    """gogogo#272: with no order given, the queue is taken top of the column first."""
+
+    def test_rule_6_takes_the_column_top_first(self):
+        text = (SKILL.parent / "references" / "blocked.md").read_text(encoding="utf-8")
+        rule = text.split("6. **Order**")[1].split("\n7. ")[0]
+        self.assertNotIn("anything large", rule)
+        self.assertIn("top", rule)
+
+
 class CloseReport(unittest.TestCase):
     """gogogo#239: the close report ends with the RELATED block, from one read."""
 
@@ -372,6 +490,52 @@ class CloseReport(unittest.TestCase):
         close = section(SKILL.read_text(encoding="utf-8"), "9. Close the run")
         for words in ("related_repos", "list --issues-only --open-only --json", "RELATED  unreadable:", "/gogogo:status"):
             self.assertIn(words, close)
+
+
+class RunLog(unittest.TestCase):
+    """gogogo#360: auto-dev names the run log script and its reference once, and the reference exists."""
+
+    def test_names_the_script_and_the_reference_once(self):
+        text = SKILL.read_text(encoding="utf-8")
+        self.assertEqual(text.count("scripts/run_log.py"), 1)
+        self.assertEqual(text.count("references/run-log.md"), 1)
+        self.assertTrue((SKILL.parents[2] / "references" / "run-log.md").is_file())
+
+
+class InProgressBlock(unittest.TestCase):
+    """gogogo#349: the close report lists in-progress cards whose code has merged, and only proposes."""
+
+    REF = SKILL.parent / "references" / "in-progress.md"
+
+    def test_reference_holds_the_block(self):
+        text = self.REF.read_text(encoding="utf-8")
+        for words in ("list --status", "--state merged", "Is someone building it already?", "IN PROGRESS",
+                      "propose: move to", "moves no card"):
+            self.assertIn(words, text)
+
+    def test_close_names_the_reference_once(self):
+        close = section(SKILL.read_text(encoding="utf-8"), "9. Close the run")
+        self.assertIn("references/in-progress.md", close)
+        for other in (SKILL.parent / "references").glob("*.md"):
+            if other != self.REF:
+                self.assertNotIn("in-progress.md", other.read_text(encoding="utf-8"), other.name)
+        self.assertLessEqual(len(SKILL.read_text(encoding="utf-8").splitlines()), 500)
+
+
+class ItemConflictSkip(unittest.TestCase):
+    def test_the_decision_reason_covers_an_item_conflict(self):
+        """Guards a conflict skip having a reason the stats count (gogogo#295 case 4)."""
+        rows = [line for line in SKILL.read_text(encoding="utf-8").splitlines() if line.strip().startswith("| `decision` |")]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("cannot both hold", rows[0])
+
+
+class AttemptsArgument(unittest.TestCase):
+    def test_triage_only_prints_the_attempts(self):
+        """Guards the run's --attempts argument and the preview line (gogogo#294 case 7)."""
+        section = SKILL.read_text(encoding="utf-8").split("## Triage-only mode")[1].split("\n## ")[0]
+        for part in ("--attempts", "attempts: <n> (from run|profile|default)"):
+            self.assertIn(part, section)
 
 
 if __name__ == "__main__":

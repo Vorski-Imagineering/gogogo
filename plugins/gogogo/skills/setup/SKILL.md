@@ -169,7 +169,7 @@ What each fix involves:
   | `Future` | Kept for later; not in the working backlog. |
   | `⚡️ New` | Just arrived; a human triages it into Backlog or Future. |
   | `Backlog` | Filed; not yet specced or not yet chosen. |
-  | `Dev Ready` | Specced and chosen: the queue (`tracker.queue`). |
+  | `Dev Ready` | Specced and chosen: the queue (`tracker.queue`). A set a run can build: a card with an open blocker is in it only when that blocker is in it too, or has merged. |
   | `In progress` | Being worked (`columns.in_progress`). |
   | `Human!Help!` | Stopped and waiting for a person: an unreviewed fix, a decision, or verification that gave up (`columns.needs_human`). A person moves it on; no skill does. |
   | one per stage | The profile's `stages`, in order, named in the repo's words. |
@@ -359,7 +359,7 @@ What each fix involves:
   - `INFO docs: not set up`: ask once with `AskUserQuestion`, naming what the
     row found:
     - **set it up with what was found** (recommended): write `[docs]` with
-      `dir`, plus `index` and `public` when the row found them;
+      `dir`, plus `index`, `public`, `nav` and `tags` when the row found them;
     - **use the defaults**: write `[docs]` with `dir = "docs"` only.
 
     Commit it like setup's other profile changes; a later setup run then does

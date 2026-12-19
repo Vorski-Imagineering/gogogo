@@ -65,7 +65,9 @@ related board, that entry's `shipped_columns`).
 `block` sets one link and confirms it from the blocker's side; it never
 removes one.
 
-Exit codes: 0 ok, 1 usage/not-found, 2 the read or write could not be trusted,
+Exit codes: 0 ok (for `move`, also after a write that failed when reading the
+board again finds the card in the target column), 1 usage/not-found, 2 the read
+or write could not be trusted,
 3 `show --expect` or `move --from`: the card is in a different column,
 4 `move`: a move to the needs-a-person column refused because the newest
 comment says no reason. `block`: 0 linked and seen from the blocker's side
@@ -367,7 +369,7 @@ query($org: String!, $number: Int!, $size: Int!, $after: String) {
     ... on ProjectV2Owner {
     projectV2(number: $number) {
       items(first: $size, after: $after,
-            orderBy: {field: POSITION, direction: DESC}) {
+            orderBy: {field: POSITION, direction: ASC}) {
         totalCount
         pageInfo { hasNextPage endCursor }
         nodes {
@@ -402,7 +404,7 @@ query($org: String!, $number: Int!, $size: Int!, $after: String) {
 
 
 def fetch_items() -> list[dict]:
-    """Every card on the board, newest-added first.
+    """Every card on the board, top of each column first.
 
     Raises rather than returns if the pages do not reconcile against
     `totalCount` — a short read and an empty column look identical otherwise,
@@ -432,7 +434,7 @@ def fetch_items() -> list[dict]:
     if total is not None and len(items) != total:
         raise BoardError(
             f"read {len(items)} cards but the board reports {total}. "
-            "This is the short read this script exists to catch — not an empty column."
+            "The read does not reconcile with the board's own count — not an empty column."
         )
     return items
 
@@ -605,6 +607,7 @@ query($owner: String!, $name: String!, $size: Int!, $after: String) {
         blockedBy(first: 20) { totalCount nodes { number state stateReason repository { nameWithOwner } } }
         blocking(first: 20) { totalCount nodes { number state repository { nameWithOwner } } }
         projectItems(first: 10, includeArchived: true) {
+          totalCount
           nodes {
             id
             isArchived
@@ -650,7 +653,11 @@ def issue_side_cards(repo: str) -> list[dict]:
     """
     cards: list[dict] = []
     for issue in open_issues(repo):
-        for node in (issue.get("projectItems") or {}).get("nodes") or []:
+        items = issue.get("projectItems") or {}
+        if items.get("totalCount", 0) > len(items.get("nodes") or []):
+            raise BoardError(f"issue #{issue['number']} sits on more than 10 projects; "
+                             "its card on this board may not be read")
+        for node in items.get("nodes") or []:
             if node["isArchived"] or node["project"]["number"] != PROJECT_NUMBER:
                 continue
             cards.append({
@@ -674,7 +681,7 @@ def issue_side_cards(repo: str) -> list[dict]:
     return cards
 
 
-def cards_the_board_did_not_list(board_cards: list[dict], repo: str) -> list[dict]:
+def cards_the_board_did_not_list(board_cards: list[dict], issue_cards: list[dict]) -> list[dict]:
     """Cards that exist issue-side and are missing from the project-side read.
 
     **Why a second read at all, when `fetch_items` already reconciles.** It
@@ -691,24 +698,49 @@ def cards_the_board_did_not_list(board_cards: list[dict], repo: str) -> list[dic
 
     Open issues only: that is what the queue is selected from, and it keeps the
     second read to two pages where enumerating everything would be five.
+
+    The same second read also corrects a card whose column the project index
+    has stale (`cards_whose_column_disagrees`). The issue side wins: it is the
+    index `move` and `show` use, so a card is placed where a move put it.
     """
     listed = {card["item_id"] for card in board_cards}
-    return [card for card in issue_side_cards(repo) if card["item_id"] not in listed]
+    return [card for card in issue_cards if card["item_id"] not in listed]
 
 
-def list_cards(
+def cards_whose_column_disagrees(
+    board_cards: list[dict], issue_cards: list[dict]
+) -> list[tuple[dict, str | None, str | None]]:
+    """(board card, board status, issue-side status) for each card the two sides place apart."""
+    by_id = {card["item_id"]: card for card in board_cards}
+    found = []
+    for issue_card in issue_cards:
+        board_card = by_id.get(issue_card["item_id"])
+        if board_card is None:
+            continue
+        if _bare(board_card["status"] or "") != _bare(issue_card["status"] or ""):
+            found.append((board_card, board_card["status"], issue_card["status"]))
+    return found
+
+
+def list_cards(**filters) -> tuple[list[dict], list[dict], int]:
+    """The cards matching the filters, the recovered ones, and the board total.
+
+    The one reading of a column, for `list` and any other caller alike — so no
+    caller can quietly skip the issue-side cross-check that `list` relies on.
+    """
+    cards, recovered, total, _placed = read_cards(**filters)
+    return cards, recovered, total
+
+
+def read_cards(
     *,
     status: str | None = None,
     open_only: bool = False,
     issues_only: bool = False,
     repo: str = DEFAULT_REPO,
     crosscheck: bool = True,
-) -> tuple[list[dict], list[dict], int]:
-    """The cards matching the filters, the recovered ones, and the board total.
-
-    The one reading of a column, for `list` and any other caller alike — so no
-    caller can quietly skip the issue-side cross-check that `list` relies on.
-    """
+) -> tuple[list[dict], list[dict], int, list[tuple[dict, str | None, str | None]]]:
+    """`list_cards`, plus the cards whose column the issue side corrected."""
     if status:
         # A column the board does not have filters to no cards, which reads
         # exactly like an empty column. Refuse it instead (BoardError, exit 2).
@@ -717,13 +749,19 @@ def list_cards(
     total = len(cards)
 
     # The project side has finished answering; now ask the issues themselves.
-    # Recovered cards go to the front because they are newest-added, which is
-    # the end of the list the queue is taken from — and because a card the
-    # board could not name is the one a reader most needs to see.
+    # Recovered cards go last: the board did not list them, so their place in
+    # a column is unknown, and the queue is taken top first.
     recovered: list[dict] = []
+    disagreeing: list[tuple[dict, str | None, str | None]] = []
     if crosscheck:
-        recovered = cards_the_board_did_not_list(cards, repo)
-        cards = recovered + cards
+        issue_cards = issue_side_cards(repo)
+        recovered = cards_the_board_did_not_list(cards, issue_cards)
+        disagreeing = cards_whose_column_disagrees(cards, issue_cards)
+        since = {c["item_id"]: c["status_since"] for c in issue_cards}
+        for board_card, _board_status, issue_status in disagreeing:
+            board_card["status"] = issue_status
+            board_card["status_since"] = since[board_card["item_id"]]
+        cards = cards + recovered
     # Over the whole board, before any filter: a blocker's column is read from
     # its own card, wherever it sits.
     annotate_blockers(cards)
@@ -735,11 +773,11 @@ def list_cards(
         cards = [c for c in cards if c["state"] in (None, "OPEN")]
     if issues_only:
         cards = [c for c in cards if c["kind"] == "Issue"]
-    return cards, recovered, total
+    return cards, recovered, total, disagreeing
 
 
 def cmd_list(args: argparse.Namespace) -> int:
-    cards, recovered, total = list_cards(
+    cards, recovered, total, disagreeing = read_cards(
         status=args.status,
         open_only=args.open_only,
         issues_only=args.issues_only,
@@ -757,7 +795,7 @@ def cmd_list(args: argparse.Namespace) -> int:
             print(f"{ref:>7}{where}  {card['title']}")
 
     label = f"{column(args.status)!r} " if args.status else ""
-    summary = f"\n{len(cards)} {label}card(s); {total} of {total} board items read"
+    summary = f"\n{len(cards)} {label}card(s); {total} board items read, all of the board's count"
     if args.no_crosscheck:
         summary += "; issue-side cross-check SKIPPED"
     elif recovered:
@@ -765,9 +803,15 @@ def cmd_list(args: argparse.Namespace) -> int:
             f"; {len(recovered)} card(s) recovered from the issue side "
             "(GitHub's project index did not list them)"
         )
-    else:
+    elif not disagreeing:
         summary += "; issue side agrees"
+    if disagreeing:
+        summary += f"; {len(disagreeing)} card(s) placed by the issue side (the board's index disagreed)"
     print(summary + ".", file=sys.stderr)
+    for board_card, board_status, issue_status in disagreeing:
+        print(f"  #{board_card['number']} board: {board_status or 'no status'} "
+              f"issue side: {issue_status or 'no status'} "
+              f"(since {board_card['status_since'] or 'unknown'})", file=sys.stderr)
 
     if recovered:
         # Every recovered card is named, whatever `--status` was asked for: the
@@ -1036,6 +1080,19 @@ def cmd_move(args: argparse.Namespace) -> int:
     return move_card(args.issue, args.repo, args.to, add_missing=args.add_missing, **extra)
 
 
+def column_after_error(number: int, repo: str, error: BoardError) -> str | None:
+    """The card's column read again after a write raised; raise when the board cannot be read twice."""
+    try:
+        card = issue_card(number, repo)["card"]
+    except BoardError:
+        try:
+            card = issue_card(number, repo)["card"]
+        except BoardError as second:
+            raise BoardError(f"the write failed ({error}) and the board could not be read again "
+                             f"({second}); the card may or may not have moved") from second
+    return ((card or {}).get("fieldValueByName") or {}).get("name")
+
+
 def move_card(number: int, repo: str, to: str, *, add_missing: bool = False,
               meta: dict | None = None, expect_from: str | None = None) -> int:
     """Set one issue's column and read it back. Exit-code semantics of `move`.
@@ -1084,23 +1141,41 @@ def move_card(number: int, repo: str, to: str, *, add_missing: bool = False,
         content_id = graphql(
             ISSUE_ID_QUERY, owner=owner, name=name, number=number
         )["repository"]["issue"]["id"]
-        item_id = graphql(
-            ADD_ITEM_MUTATION, project=meta["project_id"], content=content_id
-        )["addProjectV2ItemById"]["item"]["id"]
-        print(f"added #{number} to the board")
+        try:
+            item_id = graphql(
+                ADD_ITEM_MUTATION, project=meta["project_id"], content=content_id
+            )["addProjectV2ItemById"]["item"]["id"]
+            print(f"added #{number} to the board")
+        except BoardError as error:
+            try:
+                added = issue_card(number, repo)["card"]
+            except BoardError as second:
+                raise BoardError(f"the add failed ({error}) and the board could not be read again "
+                                 f"({second}); the card may or may not have been added") from second
+            if not added:
+                raise
+            item_id = added["id"]
+            print(f"added #{number} to the board (confirmed by reading the board again after: {error})")
     else:
         item_id = card["id"]
 
     was = (card or {}).get("fieldValueByName", {})
     was = (was or {}).get("name") or "no status"
 
-    graphql(
-        SET_FIELD_MUTATION,
-        project=meta["project_id"],
-        item=item_id,
-        field=meta["status_field_id"],
-        option=option_id,
-    )
+    try:
+        graphql(
+            SET_FIELD_MUTATION,
+            project=meta["project_id"],
+            item=item_id,
+            field=meta["status_field_id"],
+            option=option_id,
+        )
+    except BoardError as error:
+        now = column_after_error(number, repo, error)
+        if (now or "").lower() != target.lower():
+            raise
+        print(f"#{number}: {was} -> {now} (confirmed by reading the board again after: {error})")
+        return 0
 
     # The mutation returning cleanly is not the claim we need; the claim is that
     # the board now reads back as the column we asked for.
@@ -1275,7 +1350,7 @@ def main() -> int:
     parser.add_argument("--profile", help="profile file (default: the nearest .agents/dev-process.md above this folder)")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    lister = subparsers.add_parser("list", help="cards on the board, newest-added first")
+    lister = subparsers.add_parser("list", help="cards on the board, top of each column first")
     lister.add_argument("--status", help='registry key or column name, e.g. in-dev or "Dev Ready"')
     lister.add_argument("--open-only", action="store_true", help="drop closed issues/PRs")
     lister.add_argument("--issues-only", action="store_true", help="drop drafts and PRs")

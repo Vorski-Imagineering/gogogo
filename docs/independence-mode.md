@@ -37,12 +37,18 @@ more.
 - **Approvals are always asked.** No level lets Claude approve its own change
   to anything on the repo's ask-before-changing list, or apply a change to a
   shared environment.
+- **A difference from a mock you chose is always asked.** When you picked a
+  design from mock-ups, every visible way the plan differs from it is shown to
+  you as an "as built" picture beside the mock, in one question after the
+  usual round, and never decided by Claude.
 - **What Claude decides is written down.** In a spec, each decision Claude
   took goes under *Decided without asking* in the issue, with its reason. The
   reply ends with a short list of them, so you can overturn any one. An
   unattended run lists its decisions in its report on the issue.
 - **Questions are put in plain words.** Each question opens with the real
-  case in one sentence, and each option says what changes for people. A
+  case in one sentence. In spec, human-help and wrap-up, a question asking you
+  to decide about a change or an issue then says what it is, how far its risk
+  reaches and its run time. Each option says what changes for people. A
   question does not name files, flags or exit codes.
 - **A question asking for your approval lists its edge cases.** Under the
   recommendation, at most four lines, each saying what could happen, how the

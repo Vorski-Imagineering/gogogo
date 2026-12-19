@@ -6,6 +6,15 @@ whose Context contains no traps usually means nobody looked.
 This file holds the method. What this particular codebase hides is in the
 profile's `## Recon traps`; read both.
 
+## Contents
+
+- Hunt for data already on the wire before proposing new state
+- Distrust what looks live
+- Hunt non-atomic transitions
+- Correct the ticket where it is wrong
+- Trace each requirement
+- Tests a Design reverses
+
 ## Hunt for data already on the wire before proposing new state
 
 Highest-leverage step, most skipped, because the ticket's framing points
@@ -66,6 +75,31 @@ State the correction in the spec, design the correct behaviour, and say so in
 your reply to the user. Do not spec a sentence you know to be wrong, and do not
 silently drop it either.
 
+## Trace each requirement
+
+A requirement is something the result must have or do. Before a question
+or a Design item rests on one, find its source:
+
+- the person's own words, quoted, with where they said them (the report,
+  their comment, this session); or
+- an Approvals row.
+
+A sentence an agent wrote into the issue (its *What is there today*, a
+filed follow-up, a summary of a wrap-up) is not a source on its own; the
+person's words it quotes are. A fact the code forces is not a requirement:
+it needs a `file:line`, not a quote.
+
+A requirement with neither source is an inference. Leave it out of the
+Design, and list it in `## Context` as `**Not asked for:** <the
+inference> (<where it was written>)`. When the design cannot do without
+it, it is a product question (`SKILL.md` § *Who decides*): at a level that
+asks product questions, ask it with "don't build it" as the first choice;
+otherwise decide it as not built, under *Decided without asking*. Never
+ask *when* or *how* to build something before anyone has said to build it.
+
+Loose words ("something like files") are quoted as they are; their reading
+is a product question in the same way.
+
 ## Tests a Design reverses
 
 A Design that changes what existing code does can leave a test asserting the
@@ -74,8 +108,11 @@ so it is handed back after the whole build. Find these tests while you write
 the spec and name them.
 
 1. For each Design item that changes behaviour, grep the files the profile's
-   lanes' `tests` patterns name for the setting, function, message or column
-   it changes.
+   lanes' `tests` patterns name for every name the changed value goes by: the
+   function that reads or writes it, the views or commands that call it, the
+   setting or flag key, every constant that holds that key, the message, and
+   the column. A test that asserts the old behaviour through a constant
+   matches none of the others.
 2. Read each hit's assertion. Keep the test only when it asserts the old
    behaviour.
 3. Write one `**Rewrite licensed**` line per kept test in `## Test cases`,
@@ -97,4 +134,19 @@ the spec and name them.
    so a licence in Approvals alone is never read. The build cannot license its
    own rewrite.
 5. Say in `## Context` which patterns were searched. List none when none are
-   found. A test the search misses still stops the run.
+   found. A test the search misses still stops the run. A spec that leaves the search to the build ("the build re-runs the search", "if a test exists, the build stops") has not finished it: finish it before posting.
+6. **A Design that adds to every page or response.** When a Design item puts
+   something where every page, view or response passes (a shared layout or
+   template, a wrapper, a hook every request runs), step 1's search finds
+   the tests that name the new code, not the tests that will notice it.
+   Also search the lanes' `tests` patterns for:
+   - checks that a page does **not** contain something, naming what the
+     Design adds (its markup, text, class or mark), in the negative form of
+     the test framework's assertions; and
+   - tests that count or bound the work of a page or request (queries,
+     calls, time) on any page the change reaches.
+   Name each one found as step 3 says. For a budget, either license its
+   rewrite with a bound and its reason ("may rise by at most 1, for the
+   lookup the badge makes"), or state in the Design the cost the change
+   must stay within. Say in `## Context` which forms were searched; the
+   forms this codebase uses belong in the profile's `## Recon traps`.

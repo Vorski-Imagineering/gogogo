@@ -126,6 +126,18 @@ class Skill(unittest.TestCase):
 
 
 
+class RunBlock(unittest.TestCase):
+    """gogogo#360: the run in progress is read from the run log, between BOARD and REVERTED."""
+
+    def test_gather_reads_the_run_log_and_the_template_has_the_block(self):
+        text = skill_text()
+        gather = text.split("\n## Gather", 1)[1].split("\n## Shape", 1)[0]
+        self.assertIn("run_log.py\" now", gather)
+        template = text.split("\n## Template", 1)[1].split("```", 2)[1].splitlines()
+        order = [template.index(name) for name in ("BOARD  <n> cards", "RUN", "REVERTED", "RELATED", "CODE")]
+        self.assertEqual(order, sorted(order))
+
+
 class RelatedRepos(unittest.TestCase):
     """gogogo#239: a RELATED block lists what each related repo waits on, from reads status already makes."""
 
@@ -141,6 +153,7 @@ class RelatedRepos(unittest.TestCase):
         'git rev-list --count <base>..<branch>',
         'git worktree list --porcelain',
         'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/worktree_sweep.py"',
+        'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/run_log.py" now --json',
     ]
 
     def bullet(self):

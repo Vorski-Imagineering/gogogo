@@ -44,8 +44,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/profile_check.py" --show                 
 
 Exit 0 is ok, 2 means there is no profile, 3 means it is unreadable or
 incomplete. Each problem is one line on stderr that starts with the field.
-With no `--for` it checks every skill, `auto-test` only when the profile has
-an `[auto_test]` table, and `sentry-debug` only when it has a `[sentry]` table,
+With no `--for` it checks every skill, `auto-test` and `guided-review` only
+when the profile has an `[auto_test]` table, and `sentry-debug` only when it has a `[sentry]` table,
 so a repo that never adopted either still passes.
 
 ## Versions and defaults
@@ -89,14 +89,14 @@ no skill requires it; a skill that finds it uses it.
 | `tracker.code_repo` | str | all | owner/repo that holds the code. |
 | `tracker.public` | bool | all | True if the tracker is readable by the public. |
 | `tracker.ready_marker` | str | `spec`, `auto-dev`, `human-help` | Label that marks an issue as specced and pickable. |
-| `tracker.tool` | str | `dev`, `auto-dev`, `auto-test`, `roadmap`, `human-help` | 'shared' for the plugin's tracker.py, or a command for the repo's own tool meeting references/tracker-contract.md. |
+| `tracker.tool` | str | `dev`, `auto-dev`, `auto-test`, `guided-review`, `roadmap`, `human-help` | 'shared' for the plugin's tracker.py, or a command for the repo's own tool meeting references/tracker-contract.md. |
 | `tracker.project_owner` | str | optional | Owner of the GitHub project board. |
 | `tracker.project_number` | int | optional | Number of the GitHub project board. |
-| `tracker.queue` | str | `auto-dev`, `human-help` | Board column the loop works. |
+| `tracker.queue` | str | `auto-dev`, `human-help` | Board column the loop works. A set a run can build: a card with an open blocker is in it only when that blocker is in it too, or has merged. |
 | `tracker.columns.in_progress` | str | `dev`, `auto-dev` | Column of an issue being worked now. |
 | `tracker.columns.needs_human` | str | optional | Column of an issue stopped for a person: an unreviewed fix, a decision or Hard Stop found mid-change, or verification that gave up. Optional; absent means the `in_progress` column. |
-| `environments` | list | all | Where code runs: name, roles, and url/serves/reached_by/data/writes. |
-| `stages` | list | `dev`, `auto-dev`, `auto-test` | The path a change takes after it merges: code_is, column, environment. |
+| `environments` | list | all | Where code runs: name, roles, and url/other_urls/serves/reached_by/data/writes. |
+| `stages` | list | `dev`, `auto-dev`, `auto-test`, `guided-review` | The path a change takes after it merges: code_is, column, environment. |
 | `related_repos` | list | optional | Other repos one product is built with: repo, board, merged_columns, shipped_columns, half. |
 | `hard_stops.source` | str | all | Where the repo's Hard Stop rules live (file#anchor). |
 | `hard_stops.form` | str | `spec`, `dev`, `auto-dev` | categories / questions. |
@@ -108,7 +108,7 @@ no skill requires it; a skill that finds it uses it.
 | `release.major` | int | optional | Hand-set major version. A production release is tagged `deploy-<build>` and versioned `<major>.0.<build>`; see `references/versioning.md`. |
 | `lanes` | list | `spec`, `dev`, `auto-dev` | Test lanes: name, plus run/focused/tests/env/ci. |
 | `verify.agent` | list | `dev`, `auto-dev` | Environments where the implementing agent checks its work. |
-| `verify.human` | str | `spec`, `auto-test` | Environment where a person confirms a fix. |
+| `verify.human` | str | `spec`, `auto-test`, `guided-review` | Environment where a person confirms a fix. |
 | `verify.rungs` | list | `dev`, `auto-dev` | Ordered verification steps. |
 | `state.read` | str | optional | How to read a safe copy of real state. |
 | `state.forbidden` | list | `dev`, `auto-dev` | What must never be written or run. |
@@ -128,13 +128,14 @@ no skill requires it; a skill that finds it uses it.
 | `stop.extra` | list | optional | Extra conditions that stop a whole run. |
 | `notify` | str | optional | none / telegram. Optional; absent means telegram when this machine has credentials, else off. Credentials come from TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in the environment, the repo's git-ignored .claude/gogogo/notify.env, or the per-user notify.env, never the profile. |
 | `review.coverage` | str | optional | precise / broad / exhaustive. Optional; absent means broad. How wide a net the first review round casts; correction rounds are always precise. |
+| `review.attempts` | int | optional | Optional; absent means 3. Attempts a review finding gets before the issue stops for a person; a whole number of 1 or more. An issue's review=until-clean authorisation and an auto-dev run's --attempts take precedence. |
 | `independence` | str | optional | junior-dev / tech-lead / product-owner. Optional; absent means junior-dev. Which decisions Claude asks about and which it takes itself; see docs/independence-mode.md. |
 | `publish.private_names` | list | optional | Optional; absent means []. Extra names the name check removes before filing on gogogo's tracker. |
-| `auto_test.pass_column` | str | `auto-test` | Column a card moves to on PASS. |
-| `auto_test.fail_column` | str | `auto-test` | Column a card moves to on FAIL. |
-| `auto_test.fail_label` | str | `auto-test` | Label added on FAIL. |
-| `auto_test.human_label` | str | `auto-test` | Label added on NEEDS HUMAN. |
-| `auto_test.pass_closes` | bool | `auto-test` | True if PASS closes the issue. |
+| `auto_test.pass_column` | str | `auto-test`, `guided-review` | Column a card moves to on PASS. |
+| `auto_test.fail_column` | str | `auto-test`, `guided-review` | Column a card moves to on FAIL. |
+| `auto_test.fail_label` | str | `auto-test`, `guided-review` | Label added on FAIL. |
+| `auto_test.human_label` | str | `auto-test`, `guided-review` | Label added on NEEDS HUMAN. |
+| `auto_test.pass_closes` | bool | `auto-test`, `guided-review` | True if PASS closes the issue. |
 | `sentry.org` | str | `sentry-debug` | Sentry organisation slug. |
 | `sentry.region_url` | str | `sentry-debug` | Sentry region URL: https://sentry.io, or the regional host the org lives on. |
 | `sentry.projects` | list | `sentry-debug` | Sentry project slugs this repo reports to. |
@@ -144,6 +145,8 @@ no skill requires it; a skill that finds it uses it.
 | `docs.dir` | str | optional | Folder of the repo's docs. Optional; absent means docs. |
 | `docs.index` | str | optional | Page that links every doc in docs.dir. Optional; absent means no index check. |
 | `docs.public` | str | optional | Folder of the docs outsiders read. Optional; absent means no public-detail check. |
+| `docs.nav` | str | optional | Menu of the public docs, a Markdown list of links. Optional; needs docs.public; absent means no menu check. |
+| `docs.tags` | str | optional | Tags file of the public docs (vocabulary and pages). Optional; needs docs.public; absent means no tag check. |
 
 ### Lanes
 
@@ -186,13 +189,17 @@ Each environment needs a `name` (this repo's word for it) and `roles`. One
 environment may fill two roles. Optional: `url`, `serves` (what code it runs),
 `reached_by` (how code gets there), `data`, and `writes` (what may be written
 there, and by whom). A skill takes its safety rules for an environment from
-`writes`; it does not assume them.
+`writes`; it does not assume them. `other_urls`, a list of further addresses
+the same environment serves (a second app on its own host), accepted wherever
+a link must be under the environment's `url`; everything that opens the
+environment still uses `url`.
 
 ```toml
 [[environments]]
 name = "dev"
 roles = ["pre-merge", "pre-production"]
 url = "https://dev.example.org"
+other_urls = ["https://admin.dev.example.org"]
 serves = "the checked-out branch; main between runs"
 data = "restore of production"
 writes = "allowed, except restores"
@@ -364,7 +371,9 @@ pass_closes = true
 The table is the opt-in. A profile without it is not checked for `auto-test`
 when `profile_check.py` runs with no `--for`, and `/gogogo:setup` reports it
 as not set up rather than as a failure. A profile with it also needs a
-`## Test data` section (below).
+`## Test data` section (below). The `[auto_test]` table and `## Test data` also
+opt a repo into `/gogogo:guided-review`, which reads `environments[].writes`
+for the environment it walks.
 
 ### Sentry
 
@@ -395,12 +404,76 @@ shipped issue touched. The optional `[docs]` table says where they are:
 dir = "docs"              # absent: docs/, plus README.md at the root
 index = "docs/README.md"  # absent: no check that the index links every doc
 public = "docs/public"    # absent: no check for internal detail in public docs
+nav = "docs/public/SUMMARY.md"  # absent: no menu check; needs public
+tags = "docs/public/tags.yml"   # absent: no tag check; needs public
 ```
 
 Each key, when present, names a path from the repo root and may not be empty.
 The table is not an opt-in: a profile without it still passes `--for docs`, and
 the skill uses the defaults. `/gogogo:setup` offers to write it from what it
-finds. The nav and tags files of public docs (#267) will join this table.
+finds.
+
+**Public docs are for outsiders**: people using the product or adopting the
+repo. They hold no host names, infrastructure or credentials, which is what
+`docs_check.py`'s `public` check looks for. A doc written for both outsiders
+and the people working in the repo is split in two, one under `public`.
+
+**The menu** (`nav`) is a Markdown list of relative links, read from the menu's
+own folder, the `SUMMARY.md` form the mkdocs literate-nav plugin reads. Section
+lines without a link and nested lists are fine; a name with a space is written
+`%20`. Any other menu file is refused, never half-read. The check refuses a
+public page the menu leaves out or lists twice, an entry whose page is gone,
+and a first entry that is not the public folder's `README.md` or `index.md`.
+
+```markdown
+- [Home](README.md)
+- Guides
+    - [Getting started](getting-started.md)
+    - [Using the API](using%20the%20api.md)
+```
+
+**The tags file** (`tags`) is two top-level keys: `vocabulary`, the allowed
+tags, and `pages`, each page's tags, by path from the public folder. Comment
+and blank lines are skipped; any other line is refused, naming it. The check
+refuses a tag not in the vocabulary and a page that does not exist.
+
+```yaml
+vocabulary:
+  api: Using the API
+  setup: Installing and configuring
+pages:
+  getting-started.md: [setup]
+  using the api.md: [api, setup]
+```
+
+**A link that leaves the public folder** (`public-link`) is refused too, even
+when it resolves: the published site has only the public folder.
+
+**Checking public docs before merge.** No shared skill runs these checks
+before a merge; a repo adds them to its own merge checks. Copy
+`docs_check.py` and `profile_check.py`, which it imports, from one gogogo
+commit into the repo (as `references/stage-sync.md` § Vendoring copies
+scripts), then add a `gates.when` entry for the public folder, and the same
+command to the repo's CI:
+
+```toml
+[gates]
+when = { "docs/public/**" = ["python3 tools/gogogo/docs_check.py --public"] }
+```
+
+`--public` reads only the public folder, and runs only its checks (`public`,
+`nav`, `public-link`, `tags`), so an internal doc never blocks the merge.
+`${CLAUDE_PLUGIN_ROOT}` is not filled in inside a profile, which is why the
+command names the repo's own copy.
+
+**Docs that must change with code** are a `gates.when` entry too: the path that
+changes, and the command that regenerates or checks its doc. For example, a
+diagram regenerated from the models:
+
+```toml
+[gates]
+when = { "app/models/**" = ["python3 tools/diagrams.py --check docs/models.md"] }
+```
 
 ### Roadmap
 
@@ -429,9 +502,15 @@ applied does not depend on the setting; §5 decides that. What a repo treats as
 serious (its own rules a review must hold the change to) belongs in its
 `CLAUDE.md`, not here.
 
+`review.attempts` sets how many attempts a review finding gets before the
+issue stops for a person (`/gogogo:dev` §5 rule 3). Absent means 3. An issue
+authorised `review=until-clean` has no limit, and an `/gogogo:auto-dev` run
+started with `--attempts <n>` uses `n` for every issue it takes.
+
 ```toml
 [review]
 coverage = "broad"
+attempts = 3
 ```
 
 ### Independence
@@ -470,7 +549,7 @@ independence = "tech-lead"
 | `## superpowers boundary` | all |
 | `## Technology evaluation` | `tech-eval` (optional) |
 | `## Wrap-up checks` | `wrap-up` (optional) |
-| `## Test data` | `auto-test` |
+| `## Test data` | `auto-test`, `guided-review` |
 | `## Sentry` | `sentry-debug` |
 
 - **Recon traps**: what this codebase hides. The table of traps and the worked

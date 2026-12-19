@@ -46,6 +46,16 @@ def moved(path):
     return "\n".join(lines[i:])
 
 
+class RunLog(unittest.TestCase):
+    """gogogo#360: dev names the run log script and its reference, and the reference exists."""
+
+    def test_dev_names_the_script_and_the_reference(self):
+        text = DEV.read_text(encoding="utf-8")
+        self.assertIn("scripts/run_log.py", text)
+        self.assertIn("references/run-log.md", text)
+        self.assertTrue((DEV.parents[2] / "references" / "run-log.md").is_file())
+
+
 class WholeIssue(unittest.TestCase):
     def setUp(self):
         self.text = SKILL.read_text(encoding="utf-8")
@@ -74,6 +84,36 @@ class WholeIssue(unittest.TestCase):
     def test_read_fetches_the_comments_and_the_last_edit(self):
         for name in ("lastEditedAt", "comments(first:100)"):
             self.assertIn(name, self.read)
+
+
+class FreshDecider(unittest.TestCase):
+    """At tech-lead or product-owner a tests stop is first put to a fresh agent (gogogo#372)."""
+
+    def step(self, k):
+        return re.search(rf"^{k}\. .*?(?=^\d+\. |^\*\*The real thing)", moved(DEV_VERIFY), re.S | re.M).group(0)
+
+    def test_step_7_gates_on_the_level_and_lints_what_it_posts(self):
+        step7 = self.step(7)
+        for name in ("independence", "tech-lead", "product-owner", "Agent", "spec_lint.py", "gh issue edit"):
+            self.assertIn(name, step7)
+
+    def test_the_licence_line_is_one_the_guard_reads(self):
+        sys.path.insert(0, str(SKILLS.parent / "scripts"))
+        import test_guard
+        template = re.search(r"`(\*\*Rewrite licensed\*\*[^`]*)`", " ".join(self.step(7).split())).group(1)
+        line = (template.replace("<YYYY-MM-DD>", "2026-12-04")
+                .replace("<path::name in backticks>", "`tests/test_x.py::test_y`")
+                .replace("<what it asserts after>", "the new message"))
+        body = f"## Test cases\n\n{line}\n"
+        self.assertEqual(test_guard.licences(body), ["tests/test_x.py::test_y"])
+
+    def test_a_licensed_carry_on_names_its_tests_record_end(self):
+        self.assertIn("`end=restored`", " ".join(self.step(7).split()))
+
+    def test_step_5_stops_after_the_decider_and_saves_the_first_hunks(self):
+        step5 = " ".join(self.step(5).split())
+        self.assertEqual(step5.count("after step 7 when it applies"), 2)
+        self.assertIn("tests-first-", step5)
 
 
 class ExitStatus(unittest.TestCase):
@@ -137,6 +177,17 @@ class Authorisation(unittest.TestCase):
             self.assertIn("review=until-clean", rule[n], f"rule {n}")
         self.assertNotIn("review=until-clean", rule[4], "a reversal still stops an authorised review")
 
+    def test_until_clean_prose_has_a_refix_brake(self):
+        # gogogo#259: under until-clean, a prose file that keeps fixing its own fixes ends `prose`.
+        text = DEV_REVIEW.read_text(encoding="utf-8")
+        rule = {n: text.split(f"\n{n}. **")[1].split(f"\n{n + 1}. **")[0] for n in (7, 8)}
+        clean7 = rule[7][rule[7].index("review=until-clean"):]
+        for name in ("refix", "`prose`"):
+            self.assertIn(name, clean7)
+        clean8 = rule[8][rule[8].index("review=until-clean"):]
+        for name in ("`prose`", "rule 7"):
+            self.assertIn(name, clean8, "prose ends an until-clean review only by rule 7's brake")
+
 
 class LayoutLook(unittest.TestCase):
     """A layout change's screenshots are looked at as well as its values read (gogogo#258)."""
@@ -199,6 +250,71 @@ class ReachLine(unittest.TestCase):
             self.assertNotIn("reach line", self.rows[row])
 
 
+class NewCaseInCorrection(unittest.TestCase):
+    """gogogo#296: a new case in a correction's lines is a new finding, not another attempt."""
+
+    def test_rule_3_names_both_kinds(self):
+        text = DEV_REVIEW.read_text(encoding="utf-8")
+        rule = text.split("\n3. **")[1].split("\n4. **")[0]
+        for name in ("**Again**", "**New**", "hypothetical"):
+            self.assertIn(name, rule)
+
+    def test_the_reach_line_points_at_rule_3(self):
+        text = DEV_REVIEW.read_text(encoding="utf-8")
+        paragraph = text.split("**The reach line.**")[1].split("\n3. **")[0]
+        self.assertIn("rule 3", paragraph)
+
+    def test_findings_table_has_a_kind_column(self):
+        text = DEV.read_text(encoding="utf-8")
+        self.assertIn("`| Id | Round | Test | Recorded as | Re-fixes | Kind |`", text)
+        refix = text.split("`refix` counts")[1].split("\n  - ")[0]
+        self.assertIn("both kinds", refix)
+
+
+class SpecWording(unittest.TestCase):
+    """gogogo#291: a bug finding about a rule is weighed against the spec's own words first."""
+
+    def paragraph(self):
+        text = DEV_REVIEW.read_text(encoding="utf-8")
+        return text.split("**The spec's own wording.**")[1].split("\n3. **")[0]
+
+    def test_the_paragraph_is_after_the_reach_line(self):
+        text = DEV_REVIEW.read_text(encoding="utf-8")
+        at = text.index("**The spec's own wording.**")
+        self.assertLess(text.index("**The reach line.**"), at)
+        self.assertLess(at, text.index("\n3. **"))
+
+    def test_it_names_its_tests(self):
+        for name in ("test 7", "settled", "test 5", "test 1, 2 or 4"):
+            self.assertIn(name, self.paragraph())
+
+    def test_the_brief_asks_for_the_spec_line(self):
+        text = DEV_REVIEW.read_text(encoding="utf-8")
+        rule = text.split("\n1. **")[1].split("\n2. **")[0]
+        self.assertIn("spec's line", rule)
+
+    def test_the_declined_line_quotes_the_spec(self):
+        text = DEV.read_text(encoding="utf-8")
+        rest = text.split("**Declined**:")[1]
+        self.assertRegex(rest, r"more than\s+five\.")
+        declined = re.split(r"more than\s+five\.", rest)[0]
+        self.assertIn("quoted words", declined)
+
+
+class AttemptLimit(unittest.TestCase):
+    """gogogo#294: the attempt limit comes from until-clean, the run, the profile, or 3."""
+
+    def test_rule_3_names_every_source(self):
+        rule = DEV_REVIEW.read_text(encoding="utf-8").split("\n3. **")[1].split("\n4. **")[0]
+        for name in ("review.attempts", "--attempts", "review=until-clean"):
+            self.assertIn(name, rule)
+
+    def test_the_report_names_the_limit(self):
+        text = DEV.read_text(encoding="utf-8")
+        reviewed = text.split("- **How it was reviewed**")[1].split("\n- **")[0]
+        self.assertIn("attempt limit", reviewed)
+
+
 class Excess(unittest.TestCase):
     """The review's table names only reasons review_stats.py counts, and the size is measured (gogogo#231)."""
 
@@ -228,6 +344,42 @@ class ShipWait(unittest.TestCase):
         case = hand_back.split("- **blocked by another issue**", 1)[1].split("\n- **stopped for a person**", 1)[0]
         self.assertIn("(shipped)", case)
         self.assertIn("taken once <B> ships", case)
+
+
+class ItemConflictTriage(unittest.TestCase):
+    def test_triage_reads_the_items(self):
+        """Guards the triage read of a spec's items against each other, by the same ids (gogogo#295 case 3)."""
+        text = DEV.read_text(encoding="utf-8")
+        triage = text[text.index("## 2. Triage"):text.index(FOLD)]
+        for part in ('spec_check.py" items', "certain"):
+            self.assertIn(part, triage)
+
+
+class LateCommits(unittest.TestCase):
+    """A commit after the clean round gets a round of its own before the merge (gogogo#322)."""
+
+    def test_rule_12_follows_rule_11(self):
+        text = DEV_REVIEW.read_text(encoding="utf-8")
+        at = text.index("\n12. **Commits after the clean round.**")
+        self.assertLess(text.index("\n11. **"), at)
+        end = text.index("When the spec moves content unchanged")
+        self.assertLess(at, end)
+        rule = text[at:end]
+        for name in ("--no-merges", "^origin/<base>", "precise", "merge-script"):
+            self.assertIn(name, rule)
+
+    def test_merge_step_two_waits_for_the_review(self):
+        text = DEV_HAND_BACK.read_text(encoding="utf-8")
+        step = text[text.index("2. **Record what was verified.**"):text.index("3. **Closing references.**")]
+        self.assertIn("§5 rule 12", step)
+
+
+class DeclaredMoveRule(unittest.TestCase):
+    def test_the_reader_rules_name_the_move_line(self):
+        # gogogo#328: a planned file built at another path is declared, not missing.
+        text = DEV_REVIEW.read_text(encoding="utf-8")
+        for name in ("F:<planned path> | differs | <actual path>", "a declared move counts as inside when"):
+            self.assertIn(name, text)
 
 
 if __name__ == "__main__":

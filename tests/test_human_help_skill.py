@@ -67,5 +67,56 @@ class SkillSize(unittest.TestCase):
         self.assertLessEqual(len(SKILL_MD.splitlines()), 500)
 
 
+class AuthorisedEffort(unittest.TestCase):
+    def test_a_prose_card_is_not_recommended_keep_at_it(self):
+        # gogogo#259: the question reads the review record's kind.
+        part = SKILL_MD.split("\n## Authorised effort")[1].split("\n## ")[0]
+        self.assertIn("kind=prose", part)
+
+
+class AnswerButBlocked(unittest.TestCase):
+    def test_step_1_reads_blockers_and_comments_carry_the_marker(self):
+        # gogogo#261 case 5
+        for name in ("blocked_by", "<!-- gogogo:human-help v=1 outcome="):
+            self.assertIn(name, SKILL_MD)
+
+    def test_a_merged_mark_is_read(self):
+        # gogogo#348
+        step = " ".join(SKILL_MD.split("1. **An answer already given")[1].split("2. **Otherwise")[0].split())
+        for name in ("rule 9", "(merged:"):
+            self.assertIn(name, step)
+
+
+class QueuedBlocker(unittest.TestCase):
+    """gogogo#359: human-help reads a blocker's place and does not requeue a card the queue would keep out."""
+
+    def test_step_1_2_and_requeue_read_the_place(self):
+        step = " ".join(SKILL_MD.split("1. **An answer already given")[1].split("2. **Otherwise")[0].split())
+        for name in ("tracker.queue", "show"):
+            self.assertIn(name, step)
+        requeue = " ".join(SKILL_MD.split("- **Requeue.**")[1].split("- **Close as not planned.**")[0].split())
+        self.assertIn("4a", requeue)
+        self.assertIn("tracker.queue", REASONS_MD.split("A `blocked` skip", 1)[1].split("\n## ", 1)[0])
+
+
+class ParkedBlocker(unittest.TestCase):
+    """gogogo#373: a blocked skip whose blocker is still out of the queue goes to Backlog without a question."""
+
+    def test_the_blocked_paragraph_parks_the_card(self):
+        para = REASONS_MD.split("A `blocked` skip", 1)[1].split("\n\n", 1)[0]
+        for name in ("outcome=backlog", "label: apply", "--from needs_human", "tracker.queue"):
+            self.assertIn(name, para)
+
+
+class Outcomes(unittest.TestCase):
+    def test_back_to_new_is_an_outcome(self):
+        outcomes = SKILL_MD.split("## Outcomes")[1].split("\n## ")[0]
+        marker = re.search(r"outcome=<([^>]*)>", outcomes)
+        self.assertIn("new", marker.group(1).split("|"))
+        item = " ".join(outcomes.split("- **Back to New**")[1].split("- **Re-spec.**")[0].split())
+        for name in ("--from needs_human", "New", "spec_lint.py", "label: withhold"):
+            self.assertIn(name, item)
+
+
 if __name__ == "__main__":
     unittest.main()

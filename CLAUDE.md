@@ -29,8 +29,9 @@ No approval = do not proceed.
   merge or card move). Wording that changes no behaviour is not a Hard Stop.
 - **Profile format**: adding, renaming or removing a setting or a required
   section, or changing what a setting means. Every adopting profile has to
-  follow it. A new setting ships with a default and a `DEFAULTS` entry; a
-  change with no safe default bumps `profile`, and the checker accepts the
+  follow it. A new setting ships with a default: an optional one states it
+  as "absent means X" in its description; a required one gets a `DEFAULTS`
+  entry; a change with no safe default bumps `profile`, and the checker accepts the
   previous version with warnings until the next bump.
 - **Executable scripts**: any change to `plugins/gogogo/scripts/` that changes
   what a script does to a repo, a board or the tracker (reading is fine;
@@ -81,3 +82,10 @@ A file under `docs/` is documentation. Open with what the thing does and how to
 use it; put the reasons after, and the sources last, each as a link. Name modes
 and settings by what they do for the user. Do not link the issues that build
 it; a one-line status is fine.
+
+A new file under `docs/` is listed in `docs/README.md` in the same PR, and a
+new skill gets its row in the README's skills table in the same PR;
+`tests/test_docs_index.py` checks both.
+
+At the start of each month, run `python3 tools/changes.py <YYYY-MM>` for the
+month just ended and add its section to the top of `docs/changes.md` through a PR.

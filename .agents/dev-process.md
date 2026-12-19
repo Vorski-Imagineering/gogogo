@@ -82,6 +82,10 @@ reporter = "none"
 # cut by .github/workflows/release.yml on every push to main that passes the tests.
 [release]
 major = 1
+
+# docs/README.md lists every doc; /gogogo:docs and tests/test_docs_index.py check it.
+[docs]
+index = "docs/README.md"
 +++
 
 # Process profile: gogogo
@@ -95,7 +99,7 @@ major = 1
 | **`CLAUDE_CODE_PLUGIN_DIRS` does not override** | It stopped taking effect on 2026-09-30 | Use `--plugin-dir` |
 | **`--plugin-dir` given the repo root** | It must name `<clone>/plugins/gogogo`. Given the repo root, a repo that installs the plugin silently loads the installed copy instead, and a trigger test measures the old text | The session's `init` lists the plugin's path under the clone, and the new skill's name |
 | **A profile setting nobody reads, or a skill reading a setting nobody defines** | The checker and the skills drift | `references/profile-schema.md` is checked against `profile_check.py` by a test; a skill naming a setting must find it there |
-| **Headless runs differ from interactive ones** | The transcript can lack `permissionMode`; skills load differently | Test both when a change touches preflight |
+| **Headless runs differ from interactive ones** | A transcript records `permissionMode` only when the mode changes, so any session, interactive or headless, that kept its launch mode has none; skills load differently | Test both when a change touches preflight |
 | **Mutation tools edit source files in place** | In the loaded tree that hands a broken script to another repo's run | Mutation runs only through `tools/mutate.py`, which works in a copy |
 | **A new eval case not in the suite's list** | `tests/test_eval_suite.py` lists every case in `CASES` exactly, so a spec that adds a case and does not list that file under Edit has its build read the edit as outside the spec | A spec that adds an eval case adds its name to `CASES` and lists `tests/test_eval_suite.py` under Edit |
 
@@ -111,13 +115,44 @@ major = 1
   Under load the tool marks slow kills "suspicious"; `tools/mutate.py` counts
   them as killed (#75), so a busy machine changes how long the run takes, not
   its counts.
-- **evals**: `python3 tools/eval_changed.py` runs the eval cases of each skill the
-  change touched (`plugins/gogogo/evals/`, with `claude plugin eval` on the
+- **evals**: `python3 tools/eval_changed.py` runs the eval cases of each skill
+  the change touched (`plugins/gogogo/evals/`, with `claude plugin eval` on the
   session's own login, about $0.60 a case), and passes when every case scores 2
-  of 3 runs. A case passing on its own does not prove the plugin did it: a new
-  case is first run with `--skill <s> --baseline`, which fails when the case does
-  as well without the plugin. Its `tests` pattern makes the test guard read a
-  weakened or removed case like a weakened test. Not run in CI.
+  of 3 runs. A case passing on its own does not prove the plugin did it, so a
+  new or changed case is checked alone, with and without the plugin, before
+  the whole-skill `--baseline` run:
+  1. **Spec.** Before posting a spec whose Design adds or changes an eval case,
+     `git fetch origin`, copy `plugins/gogogo` from `origin/main` into an
+     empty scratch folder
+     (`git archive origin/main plugins/gogogo | tar -x -C <scratch>`; the
+     copy is `<scratch>/plugins/gogogo`), and write the case there exactly as
+     the Design gives it. When the Design
+     quotes word for word the skill text the case tests, write that text into
+     the copy too and run both sides:
+     `claude plugin eval <copy> --runs 3 --threshold 0.66 --concurrency 3 --ablation with-without --trust-plugin --no-publish --json <scratch>/<case>.json --case <case>`.
+     Otherwise run the same command (it always runs both sides) and judge only
+     the without side, recording "with-plugin: not judged (the copy lacks
+     Design <k>)".
+  2. With both sides, a try passes when every check passed in at least 2 of 3
+     with-plugin runs, `skill-fired` passed in any 2 of the 3 with-plugin runs,
+     and the without side scores lower. With the without side only, a try
+     passes when it scores below 0.66. Otherwise reword the prompt (never a
+     grader's expected answer) and run again: at most 3 tries in all.
+  3. The Design's prompt is the last try's wording. The spec's evals Test case
+     gives the form used, the last try's scores (with the skill-load count
+     when the with side ran) and each try's cost, from the run's JSON file
+     (the command prints none). After 3 tries with none passing, it says so
+     with the scores, and the spec is posted as usual. A run that fails or
+     cannot start is "not run: <reason>", never a pass.
+  4. **Build.** Before `python3 tools/eval_changed.py --skill <s> --baseline`,
+     run each new or changed case alone with the same command against the
+     worktree's `plugins/gogogo`; a case that does as well without the plugin
+     is reworded first, as above, and the change is named in the report.
+  5. The whole-skill `--skill <s> --baseline` run still fails a case that does
+     as well without the plugin; it stays the build's gate.
+
+  The evals lane's `tests` pattern makes the test guard read a weakened or
+  removed case like a weakened test. Not run in CI.
 - **live**: a real run of the changed skill in an adopting repo, read-only
   unless the spec says otherwise. Triage-only (`/gogogo:auto-dev
   --triage-only`) and dry runs with posting blocked are the default. Say which

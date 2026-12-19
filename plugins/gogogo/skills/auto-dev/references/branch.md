@@ -2,6 +2,15 @@
 
 Part of `/gogogo:auto-dev`. Read it in full. Section names and § numbers here are `SKILL.md`'s. `${CLAUDE_PLUGIN_ROOT}` below is not filled in for you: it is the plugin's folder, the one whose `scripts/` `SKILL.md` names in full.
 
+## Contents
+
+- Where the branch goes
+- Earlier work, and continuing on it
+- Taking the card
+- Branching from a fresh base
+- A worktree already there
+- A failed branch
+
 Where the branch goes is the profile's `integration.workspace` (preflight 2
 has already stopped a run whose profile leaves it unset while
 `## Lane constraints` mention a worktree):
@@ -28,12 +37,19 @@ For `worktree`, `git fetch origin` replaces the first line.
 `issue_work.py` (after `git fetch origin`, which the pull does) says whether
 the issue already has work:
 
-- Exit 0: take the card and branch, below.
-- Exactly one `candidate:` line and no `fork PR` line: take the card, below,
+- A stderr line `the issue body names <b> to continue, which is not a
+  candidate` or `the issue body names more than one branch to continue
+  (...)`, at exit 0 or 1: **skip** the issue, however many `candidate:` lines
+  there are, with the reason `the body's branch cannot be taken: ` then that
+  stderr line and each stdout line, joined by "; ", and leave its card where
+  it is.
+- Otherwise, exit 0: take the card and branch, below.
+- Otherwise, exactly one `candidate:` line and no `fork PR` line: take the card, below,
   then **continue on it**, without asking. Check it out (`git switch <branch>`,
   or `git switch --track origin/<branch>` when it is only on `origin`; for
   `worktree`, `git worktree add <path> <branch>`, or
-  `git worktree add --track -b <branch> <path> origin/<branch>`), then
+  `git worktree add --track -b <branch> <path> origin/<branch>`; when
+  `<path>` already exists, see *A worktree already there* below), then
   `git merge origin/<integration.base>` (in `<path>` for `worktree`), never a
   rebase or a force push.
   Resolve a conflict as a code change. Push to that branch, and merge its
@@ -43,7 +59,12 @@ the issue already has work:
   branch continued and its PR. A conflict you cannot resolve: hand the card
   back to `tracker.columns.needs_human` as `/gogogo:dev` §8 says, stop
   reason `gate`, the Needs-you line naming the conflicting files.
-- Two or more `candidate:` lines, or any `fork PR` line: **skip** the issue
+- Two or more `candidate:` lines, exactly one of them ending
+  `, named by the issue body`, and no `fork PR` line: take that one as the
+  one-candidate case above, and continue on it. The run report and the
+  issue's report name it as the branch the body names, and each other
+  candidate, with its open PR when it has one, as left as it is.
+- Otherwise, two or more `candidate:` lines, or any `fork PR` line: **skip** the issue
   with the reason `earlier work: <each line, joined by "; ">`, and leave its
   card where it is. Never build a competing version of a contributor's PR.
 - A `PR #<m> mentions #<n> but does not claim it` line on stderr goes into the
@@ -78,8 +99,35 @@ For `worktree`:
 git fetch origin && git worktree add -b fix/<issue-number>-<short-slug> <path> origin/<integration.base>
 ```
 
-A `<path>` that already exists (an earlier stopped run, say) is a failed
-branch, below: never reuse or delete it.
+### A worktree already there
+
+For `worktree`, when `<path>` already exists, it is the stopped run's
+worktree. Use it, with no `git worktree add`, only when every check
+holds, all read from the main worktree:
+
+1. `git worktree list --porcelain` has an entry for `<path>` whose
+   `branch` is `refs/heads/<the candidate continued>` from `issue_work.py`
+   (the one candidate, or the one named by the issue body).
+2. `git -C <path> status --porcelain` prints nothing.
+3. `git ls-remote --exit-code origin refs/heads/<branch>` exits 0: the
+   branch is on GitHub (a fetch keeps a deleted branch's `origin/<branch>`
+   unless it prunes). Exit 2 means it is gone.
+4. `git -C <path> rev-list --left-right --count HEAD...origin/<branch>`
+   is `0 0` (the same), `0 <k>` (behind: run
+   `git -C <path> merge --ff-only origin/<branch>`), or `<k> 0` (ahead:
+   keep the commits; the run's first push carries them).
+
+Then go on as the continue path says, in `<path>`:
+`git merge origin/<integration.base>`, never a rebase or a force push.
+The run report names the worktree reused and which of `same`,
+`behind` or `ahead <k>` held.
+
+Any check failing is a failed branch, below, its message naming the
+check: `<path> holds <its branch>`, `<path> has uncommitted changes`,
+`origin/<branch> is gone` (exit 2), `could not reach origin/<branch>:
+<its message>` (any other exit), or `<path> and origin/<branch> have
+both moved`. Never delete, reset or stash the worktree. A `<path>` with no
+candidate (exit 0) is a failed branch too.
 
 Always from a fresh base: the previous iteration merged into it, and branching
 from a stale one silently reverts that work in the squash. The branch name

@@ -63,6 +63,8 @@ by what the choice changes, never by how sure you are:
 A choice that could be two kinds counts as the one that asks more: approval
 over product, product over engineering.
 
+A visible difference between the planned build and a mock the person chose is asked at every level, in an *as built* round: **REQUIRED REFERENCE:** read `references/chosen-mock.md` before writing the Design.
+
 The profile's `independence` sets which kinds you ask about. Absent means `junior-dev`.
 
 | Level | You ask about | You decide |
@@ -71,10 +73,9 @@ The profile's `independence` sets which kinds you ask about. Absent means `junio
 | `tech-lead` | approvals, product | engineering |
 | `product-owner` | approvals | product, engineering |
 
-Approvals are asked at every level. A kind the level does not ask about is
-yours to decide: pick, and record it under *Decided without asking* in
-`## Approvals` with its reason (§ *`## Approvals`*), and build the spec's
-`## Design` on it.
+Approvals are asked at every level. A kind the level does not ask about is yours
+to decide: pick, and record it under *Decided without asking* in `## Approvals`
+with its reason (§ *`## Approvals`*), and build the spec's `## Design` on it.
 
 At `tech-lead` or `product-owner`, when your model is not Opus-class or above,
 say in one line that this level is recommended for an Opus-class model at
@@ -105,10 +106,9 @@ argument, or words that name none of them):
    `references/several-issues.md` and start at rule 2 with the column chosen;
    its list is read again there. *Name an issue* with none given: ask for it
    in plain text and wait for the reply.
-7. A decline, or no person to ask (the question tool errors, or
-   `claude -p`): stop, post nothing, and say nothing was
-   specced. The four-choice menu of *When the user declines a question* is
-   not used: no spec fork was asked.
+7. A decline, or no person to ask (the question tool errors, or `claude -p`):
+   stop, post nothing, and say nothing was specced. The four-choice menu of
+   *When the user declines a question* is not used: no spec fork was asked.
 
 ## Several issues in one run
 
@@ -165,9 +165,9 @@ asking until pre-post check question 1 answers *"none"*.
 - At `tech-lead` and `product-owner`, ask at most one round per issue. When the
   person answers against the recommendation, work out what follows from the
   answer yourself.
-- Every question opens with the real case in one plain sentence, and each
-  option says what changes for people. Name no files, flags or exit codes in a question.
-- An approval question also lists its edge cases and what stays unfixed.
+- Every question opens with the real case in one plain sentence, then the three lines of `references/decision-questions.md` in this plugin,
+  and each option says what changes for people. Name no files, flags or exit codes in a question.
+- An approval question also lists its edge cases and what stays unfixed, and is a sign-off or a go/no-go.
   **REQUIRED REFERENCE:** read `references/approval-questions.md` (in this
   skill's folder) before asking one.
 - **Never post a spec that lists open questions.** A spec whose own status is
@@ -317,14 +317,13 @@ has no card and no pull request.
      `resolves` or `resolved` (any case, optional `:`), then references split by `,` or `and`, one being `#<N>` or
      `<tracker.issues_repo>#<N>` as a whole token.
 
-   Match the token, not a plain number search (`1<N>`, line numbers). A
-   non-zero exit from either command counts as being built, with the reason
-   "could not check". A card in `tracker.columns.needs_human` does not count:
-   it was handed back for a person, usually for exactly this re-spec.
-   An open pull request with `#<N>` as a token in its title or body that claims
-   it by none of these is a *mention*: say one line per mention, "PR <link>
-   mentions #<N> but does not claim it", whether or not it is being built, and
-   ask nothing about it.
+   Match the token, not a plain number search (`1<N>`, line numbers). A non-zero
+   exit from either command counts as being built, with the reason "could not
+   check". A card in `tracker.columns.needs_human` does not count: it was handed
+   back for a person, usually for exactly this re-spec. An open pull request
+   with `#<N>` as a token in its title or body that claims it by none of these
+   is a *mention*: say one line per mention, "PR <link> mentions #<N> but does
+   not claim it", whether or not it is being built, and ask nothing about it.
 3. Not being built: go on to *Before you write*.
 4. Being built: say so in one sentence, naming the column or the pull request
    link, and that the build was made against the current spec. Ask: **change
@@ -346,7 +345,7 @@ has no card and no pull request.
    **Then take the start snapshot**, in every run, one issue or several, when
    the issue actually starts (after this step's own edit, which is this run's
    change):
-   `gh issue view <N> --repo <tracker.issues_repo> --json body,labels > <scratch>/issue-<N>-start.json`.
+   `gh issue view <N> --repo <tracker.issues_repo> --json body,labels,comments > <scratch>/issue-<N>-start.json`.
    Posting step 1 compares the issue with it. In a run of several, rule 3's
    read before starting stays as it is; it only decides skipping.
 1. **Read the code before believing the ticket.** It describes a symptom.
@@ -355,8 +354,8 @@ has no card and no pull request.
 3. **Distrust what looks live**, and end recon by listing the traps you found.
 4. **Hunt non-atomic transitions.** Two writes for one logical change is a
    visible transient and a flaky test.
-5. **Correct the ticket where it is wrong**, in the spec and in your reply to
-   the user.
+5. **Correct the ticket where it is wrong, and trace each requirement** to a
+   person's words or an Approvals row, in the spec and in your reply.
 6. **Does anything hit it today?** After steps 1 to 3, name the case that hits
    it today, with a link or `file:line`: a person asked for it, or a record (an
    issue report, a run report, an error) or a real path in a repo shows it. A
@@ -440,7 +439,7 @@ three lines, so the person can overturn any.
 
 Read it as the implementing agent: no memory, no access to you.
 
-1. Any point where I must choose and have no basis?
+1. Any point where I must choose and have no basis? Two items that cannot both hold (**REQUIRED REFERENCE:** `references/item-conflicts.md`)?
    Is every decision the agent took of a kind the level does not ask about,
    and listed under *Decided without asking*?
 2. Every claim checkable at a `file:line`?
@@ -492,6 +491,7 @@ Listed in one place so an adapter for another agent knows what to replace.
   has started.
 - **Prior work** (*Before you write* § 7) uses `WebSearch`, and `WebFetch` to
   read a page it finds. Without them, say so in the `Prior work` paragraph.
+- **An *as built* round** (*Who decides*) draws its frames with the `Artifact` tool (a Design type when one is listed, else an HTML page) and asks with `AskUserQuestion`; without a way to draw, the reference's list form.
 
 ## Working alongside superpowers
 
