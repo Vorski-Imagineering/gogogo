@@ -465,6 +465,77 @@ class TestReasons(StepsCase):
                          {"phase", "issue", "start", "end", "background", "detached"})
 
 
+class TestParts(StepsCase):
+    def test_the_phases_and_what_a_session_id_is(self):
+        self.assertEqual(run_steps.PHASES, ["suite_full", "suite_focused", "merge", "gates", "ci", "push",
+                                            "spec_check", "verify", "card_move", "review"])
+        self.assertTrue(run_steps.SESSION_ID.match(SESSION))
+        self.assertFalse(run_steps.SESSION_ID.match("a/b"))
+
+    def test_times(self):
+        self.assertEqual(run_steps.parse_time("2026-11-29T10:00:00"), T0)
+        self.assertEqual(run_steps.iso(T0.replace(microsecond=999999)), "2026-11-29T10:00:00.999Z")
+
+    def test_commands(self):
+        self.assertEqual(run_steps.plain("# x\nls"), "\nls")
+        self.assertEqual(run_steps.script(["sh"]), ["sh"])
+        self.assertIsNone(self.phase("shared move 5"))
+        self.assertEqual(self.phase("git -C /r push origin HEAD"), "push")
+        lanes = {"lanes": [{"run": "python3 'manage.py' test", "focused": 'python3 "manage.py" test <module>'}]}
+        self.assertEqual(self.phase("python3 manage.py test --parallel auto", lanes), "suite_full")
+
+    def test_a_plain_text_message_is_one_text_block(self):
+        self.assertEqual(run_steps.blocks({"message": {"content": "hi"}}), [{"type": "text", "text": "hi"}])
+
+    def test_bytes_that_are_no_text_broken_lines_and_lines_without_a_time_are_passed_over(self):
+        main = self.file()
+        with open(main.path, "wb") as handle:
+            handle.write(b'\xff\n{"type":"mode"}\n{broken\n')
+        main.bash(1, 2, FULL)
+        found = self.read()
+        self.assertEqual((len(found["steps"]), found["unread_lines"]), (1, 2))
+
+    def test_nothing_in_the_window_was_seen(self):
+        self.file().use(5, "ls")
+        self.assertIsNone(self.read(since=6)["last_seen"])
+
+    def test_a_subagents_lines_are_its_issues_before_it_names_a_folder(self):
+        self.file().use(0, "ls")
+        self.file(agent="agent-b").say(10, "Build #4").say(200, "reading")
+        self.assertEqual(self.read()["issues"], {"4": {"first": stamp(10), "last": stamp(200), "idle": 0}})
+
+    def test_the_folder_is_found_in_any_text_of_the_call(self):
+        self.file().line(1, message={"content": [{"type": "tool_use", "id": "a", "name": "Bash", "input": {
+            "command": f"cd /r/x-wt-7; {FULL}; ls /r/x-wt-7", "description": "Run"}}]})
+        self.assertEqual(self.steps(), [("suite_full", 7, 1, None)])
+
+    def test_a_reviews_step_is_not_in_the_background(self):
+        self.file().use(0, "ls")
+        self.file(agent="agent-r", meta={"name": "code-review", "finished": True}).say(1, "x").say(2, "y")
+        self.assertIs(self.read()["steps"][0]["background"], False)
+
+    def test_a_second_result_does_not_move_the_end(self):
+        main = self.file()
+        call = main.use(1, FULL)
+        main.result(5, call).result(9, call)
+        self.assertEqual(self.steps(), [("suite_full", None, 1, 4)])
+
+    def test_a_silence_after_a_step_is_idle_from_one_second_over_thirty_minutes(self):
+        self.file(branch="fix/7-x").bash(0, 100, FULL).say(1901, "x")
+        self.assertEqual(self.read()["issues"]["7"]["idle"], 1801)
+
+    def test_a_session_in_two_project_folders_is_read_once_and_every_sessions_subagents_are(self):
+        self.file().bash(1, 2, FULL)
+        self.file(agent="agent-a").bash(3, 4, FULL)
+        self.file(session="other").bash(5, 6, FULL)
+        self.file(session="other", agent="agent-a").bash(7, 8, FULL)
+        copy = self.config / "projects" / "-another"
+        copy.mkdir()
+        (copy / f"{SESSION}.jsonl").write_text("{broken\n")
+        found = self.read(sessions=(SESSION, "other"))
+        self.assertEqual((len(found["steps"]), found["transcripts"]), (4, 4))
+
+
 class TestUnion(unittest.TestCase):
     def test_overlaps_count_once(self):
         for spans, want in (([], 0), ([(0, 10)], 10), ([(0, 10), (5, 15)], 15), ([(0, 20), (5, 10)], 20),

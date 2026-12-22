@@ -201,7 +201,13 @@ class TestKept(RunLogCase):
         out = self.rl("close", "--run", run, "--at", T.format(2, 0))
         self.assertEqual((out.returncode, out.stdout.strip()),
                          (0, "run_log: 1 steps read for 0 issues, 0 without an end"))
-        self.assertTrue(out.stderr.startswith("run_log: not written:"))
+        self.assertEqual(out.stderr, "run_log: not written: Is a directory\n")
+
+    def test_the_session_files_are_in_the_home_folder_by_default(self):
+        self.start(session=SESSION)
+        SessionFile(self.tmp / ".claude").bash(10, 40, FULL)
+        env = {**{k: v for k, v in ENV.items() if k != "CLAUDE_CONFIG_DIR"}, "HOME": str(self.tmp)}
+        self.assertEqual(self.rl("summary", env=env).returncode, 0)
 
     def test_a_kept_file_that_cannot_be_read_is_replaced(self):
         run, _ = self.closed_run()
@@ -259,6 +265,12 @@ class TestWindows(RunLogCase):
         self.assertEqual(self.steps(first), [stamp(10)])
         self.assertEqual(self.steps(second), [stamp(310)])
         self.assertEqual(self.steps(third), [stamp(610)])
+
+    def test_16_two_starts_in_the_same_second_do_not_end_each_other(self):
+        first = self.start(session=SESSION)
+        self.start(session=SESSION)
+        self.file().bash(10, 20, FULL)
+        self.assertEqual(self.steps(first), [stamp(10)])
 
     def test_16_a_run_closed_twice_ends_at_its_last_close(self):
         run = self.start(session=SESSION)
@@ -420,6 +432,8 @@ class TestFields(RunLogCase):
         run = self.start()
         with open(self.runs / f"{run}.jsonl", "a") as f:
             f.write("this is not json\n[]\n{}\n")
+        with open(self.runs / f"{run}.jsonl", "ab") as f:
+            f.write(b"\xff\n")
         self.mark(run, 1, "merged", T.format(0, 10))
         self.assertEqual(self.now("--at", T.format(1, 0))["merged"], 1)
 
@@ -627,6 +641,20 @@ class TestSummary(RunLogCase):
         for issue in (1, 1, 2):
             self.mark(run, issue, "merged", T.format(1, 0))
         self.assertEqual(self.summary()["full_suites_per_merged_issue"], 1.5)
+        for issue in (3, 4, 5, 6, 7):
+            self.mark(run, issue, "merged", T.format(1, 0))
+        self.assertEqual(self.summary()["full_suites_per_merged_issue"], 0.4)
+
+    def test_an_issue_that_is_one_step_has_no_other_time(self):
+        self.start(session=SESSION)
+        self.file().bash(10, 20, "cd /r/x-wt-1; git push")
+        self.assertEqual(self.summary()["issues"], {"1": {"push": 10, "other": 0, "idle": 0}})
+
+    def test_a_step_that_starts_as_the_merge_is_marked_leaves_no_gap(self):
+        run = self.start(session=SESSION)
+        self.mark(run, 1, "merged", T.format(1, 0))
+        self.file().bash(60, 70, "cd /r/x-wt-2; git push")
+        self.assertEqual(self.summary()["gap_after_merge"], {"1": 0})
 
     def test_a_run_that_took_no_time_has_a_share_of_zero(self):
         run = self.start(T.format(0, 0), session=SESSION)
