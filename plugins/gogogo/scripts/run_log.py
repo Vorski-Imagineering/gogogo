@@ -1,37 +1,35 @@
 #!/usr/bin/env python3
-"""A timed log of what an unattended run is doing, and readers for it (gogogo#360).
+"""A timed log of a run, and readers that say where its time went (gogogo#360, #390).
 
     run_log.py start [--kind auto-dev|dev] [--queue NAME] [--count K]
-    run_log.py begin --run ID --phase P [--issue N] [--round K] [--job LABEL]
-                     [--scope full|focused] [--sha SHA]
-    run_log.py end   --run ID --span SID [--exit N] [--tests N] [--applied N] [--declined N]
-    run_log.py wrap  --run ID --phase P [--issue N] [--scope full|focused] -- COMMAND...
     run_log.py mark  --run ID --issue N --event merged|stopped|skipped [--sha SHA]
     run_log.py close --run ID
     run_log.py now     [--run ID] [--json]
-    run_log.py summary [--run ID | --last K] [--json]
+    run_log.py summary [--run ID [--session ID] | --last K] [--json]
 
 Every command also takes `--at <ISO UTC time>` (absent means now) and `--dir
 <folder>` (absent means the current folder).
 
-One file per run, `<git-common-dir>/gogogo/runs/<run id>.jsonl`, shared by every
-worktree of the repo and never committed. `start` prints the run id, `begin` the
-span id. Each write is one `os.write` of one JSON line on a file opened
-`O_APPEND`, so two writers never split a line. Only the fields named above are
-written: no title, path or comment.
+A run logs its start, each issue's outcome and its end, one JSON line each, in
+`<git-common-dir>/gogogo/runs/<run id>.jsonl`, shared by every worktree of the
+repo and never committed. Each write is one `os.write` on a file opened
+`O_APPEND`, so two writers never split a line. Only the fields named above and
+the session id are written: no title, path or comment.
 
-Phases: preflight triage branch locate build suite_focused suite_full spec_check
-review verify gates push ci merge card_move.
+No step is logged. `close`, `now`, `summary` and the next `start` read the steps
+from the session files Claude Code keeps (`run_steps.py`). `close` and `summary`
+keep what they read in `<run id>.steps.json` beside the log, because Claude Code
+deletes its files after a while; `start` does the same for the newest earlier
+run when nothing closed it.
 
-`wrap` times COMMAND with the caller's stdin, stdout and stderr untouched and
-exits with the command's own status, whatever happens to the log. The other
-writers exit 0 when the write fails (`run_log: not written: <reason>` on
-stderr), so the log never stops a run, and 2 for a bad argument.
+`start` prints the run id. The writers exit 0 when a write fails (`run_log: not
+written: <reason>` on stderr) or the steps cannot be read (`run_log: steps not
+read: <reason>`), so the log never stops a run, and 2 for a bad argument.
 
-`now` prints the newest run (or `--run`): what it is doing and since when;
-`summary` prints seconds per phase per issue, each second given to the
-innermost open span. Both exit 3 with nothing to show (`no run log here`, `no
-timed steps`).
+`now` prints the newest run (or `--run`): what it is doing and since when.
+`summary` prints seconds per phase per issue, and full test suites per merged
+issue; `--session` names the session of a log that does not record its own.
+Both exit 3 with nothing to show (`no run log here`, `no timed steps`).
 """
 import argparse
 import datetime
@@ -43,18 +41,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-PHASES = ["preflight", "triage", "branch", "locate", "build", "suite_focused", "suite_full",
-          "spec_check", "review", "verify", "gates", "push", "ci", "merge", "card_move"]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import run_steps  # noqa: E402
+from run_steps import parse_time  # noqa: E402
+
 EVENTS = ["merged", "stopped", "skipped"]
 STALE_SECONDS = 30 * 60
 RUN_ID = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{4}$")
-
-
-def parse_time(text):
-    when = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=datetime.timezone.utc)
-    return when.astimezone(datetime.timezone.utc)
 
 
 def iso(when):
@@ -74,6 +67,12 @@ def run_arg(text):
     return text
 
 
+def session_arg(text):
+    if not run_steps.SESSION_ID.match(text):
+        raise argparse.ArgumentTypeError(f"not a session id: {text}")
+    return text
+
+
 def runs_dir(folder):
     out = subprocess.run(["git", "-C", folder or ".", "rev-parse", "--git-common-dir"],
                          capture_output=True, text=True)
@@ -84,8 +83,9 @@ def runs_dir(folder):
 
 def append(args, run, record, create=False):
     """Write one line to the run's file; None when written, else the reason it was not."""
-    record = {"v": 1, "t": iso(args.at or datetime.datetime.now(datetime.timezone.utc)), "run": run,
-              **{k: v for k, v in record.items() if v is not None}}
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID") or ""
+    record = {"v": 1, "t": iso(clock(args)), "run": run, **{k: v for k, v in record.items() if v is not None},
+              **({"session": session} if run_steps.SESSION_ID.match(session) else {})}
     try:
         folder = runs_dir(args.dir)
         flags = os.O_WRONLY | os.O_APPEND | (os.O_CREAT | os.O_EXCL if create else 0)
@@ -107,24 +107,27 @@ def report(reason):
 
 
 def read_run(path):
+    """The log's lines that can be read; [] when the file cannot be."""
     lines = []
-    for text in path.read_text().splitlines():
+    try:
+        text = path.read_text(errors="replace")
+    except OSError:
+        return []
+    for row in text.splitlines():
         try:
-            lines.append(json.loads(text))
+            line = json.loads(row)
         except ValueError:
             continue
+        if isinstance(line, dict) and "t" in line:
+            lines.append(line)
     return lines
 
 
-def pick_run(args):
-    """The named run's lines, else the newest run's; None when there is none."""
+def log_files(args):
     try:
-        files = sorted(runs_dir(args.dir).glob("*.jsonl"))
+        return sorted(runs_dir(args.dir).glob("*.jsonl"))
     except OSError:
-        return None
-    if args.run:
-        files = [f for f in files if f.stem == args.run]
-    return read_run(files[-1]) if files else None
+        return []
 
 
 def clock(args):
@@ -140,30 +143,97 @@ def secs(a, b):
     return int((parse_time(b) - parse_time(a)).total_seconds())
 
 
+def marks(lines):
+    return {e: sum(1 for x in lines if x.get("ev") == "mark" and x.get("event") == e) for e in EVENTS}
+
+
+def run_end(lines):
+    return next((x["t"] for x in lines if x.get("ev") == "run_end"), None)
+
+
+# ---- a run's steps ----
+
+def profile_settings(folder):
+    """The repo's profile settings; {} when there is none to read, so its own commands are not known."""
+    try:
+        import profile_check
+        text = profile_check.find_profile(folder).read_text(encoding="utf-8")
+        return profile_check.split_profile(text)[0]
+    except Exception:  # no profile, or a Python without tomllib: the log never stops a run
+        return {}
+
+
+def window(path, lines, extra=None):
+    """(sessions, since, until) of a run; `until` None while nothing has ended it."""
+    sessions = {x["session"] for x in lines if x.get("session")} | ({extra} if extra else set())
+    since, until = lines[0]["t"], run_end(lines)
+    if until is None:
+        others = [x for f in path.parent.glob("*.jsonl") if f != path for x in read_run(f)]
+        until = min((x["t"] for x in others if x.get("ev") == "run_start" and x.get("session") in sessions
+                     and x["t"] > since), default=None)
+    return sorted(sessions), parse_time(since), until and parse_time(until)
+
+
+def steps_path(path):
+    return path.with_suffix(".steps.json")
+
+
+def kept_steps(path):
+    try:
+        kept = json.loads(steps_path(path).read_text())
+    except (OSError, ValueError):
+        return None
+    return kept if isinstance(kept, dict) and isinstance(kept.get("steps"), list) else None
+
+
+def read_run_steps(args, path, lines, keep=False, complete=False):
+    """What `run_steps` read for the run; with `keep`, written beside the log when it could be read.
+
+    The kept file stands when a new read fails, or finds fewer session files than it did.
+    """
+    config = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
+    result = run_steps.read_steps(*window(path, lines, getattr(args, "session", None)),
+                                  profile_settings(args.dir), config, clock(args))
+    kept = kept_steps(path)
+    if kept and result["reason"] is None and kept["transcripts"] > result["transcripts"]:
+        return kept
+    if kept and result["reason"] in (run_steps.NO_SESSION, run_steps.NOT_FOUND):
+        return kept
+    if keep and result["reason"] is None:
+        record = {"v": 1, "run": path.stem, "complete": complete or bool(kept and kept.get("complete")), **result}
+        temporary = path.with_suffix(f".{os.getpid()}.tmp")
+        try:
+            temporary.write_text(json.dumps(record, separators=(",", ":")) + "\n")
+            os.replace(temporary, steps_path(path))
+        except OSError as exc:
+            report(exc.strerror or str(exc))
+    return result
+
+
+def steps_line(result):
+    if result["reason"]:
+        return f"steps not read: {result['reason']}"
+    steps = result["steps"]
+    issues = {s["issue"] for s in steps if s["issue"] is not None}
+    return f"{len(steps)} steps read for {len(issues)} issues, {no_end(steps)} without an end"
+
+
+def no_end(steps):
+    return sum(1 for s in steps if s["end"] is None)
+
+
+# ---- the commands ----
+
 def cmd_start(args):
-    run = f"{(args.at or datetime.datetime.now(datetime.timezone.utc)).strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(2)}"
+    run = f"{clock(args).strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(2)}"
     report(append(args, run, {"ev": "run_start", "kind": args.kind, "queue": args.queue,
                               "count": args.count}, create=True))
-    print(run)
-    return 0
-
-
-def begin_record(args):
-    return {"ev": "begin", "span": secrets.token_hex(3), "phase": args.phase, "issue": args.issue,
-            "round": getattr(args, "round", None), "job": getattr(args, "job", None), "scope": args.scope, "sha": args.sha}
-
-
-def cmd_begin(args):
-    record = begin_record(args)
-    report(append(args, args.run, record))
-    print(record["span"])
-    return 0
-
-
-def cmd_end(args):
-    report(append(args, args.run, {"ev": "end", "span": args.span, "exit": args.exit,
-                                   "tests": args.tests, "applied": args.applied,
-                                   "declined": args.declined}))
+    print(run, flush=True)
+    earlier = [f for f in log_files(args) if f.stem < run]
+    lines = read_run(earlier[-1]) if earlier else []
+    if lines and run_end(lines) is None and not (kept_steps(earlier[-1]) or {}).get("complete"):
+        result = read_run_steps(args, earlier[-1], lines, keep=True, complete=True)
+        print(f"run_log: run {earlier[-1].stem} was never closed: {steps_line(result)}", file=sys.stderr)
     return 0
 
 
@@ -173,153 +243,155 @@ def cmd_mark(args):
     return 0
 
 
+def named_run(args):
+    """(path, lines) of the named run, else the newest; None when there is none."""
+    for path in reversed(log_files(args)):
+        if args.run in (None, path.stem):
+            lines = read_run(path)
+            return (path, lines) if lines else None
+    return None
+
+
 def cmd_close(args):
-    lines = pick_run(argparse.Namespace(run=args.run, dir=args.dir)) or []
-    counts = {e: sum(1 for x in lines if x.get("ev") == "mark" and x.get("event") == e) for e in EVENTS}
-    report(append(args, args.run, {"ev": "run_end", **counts}))
+    picked = named_run(args)
+    report(append(args, args.run, {"ev": "run_end", **marks(picked[1] if picked else [])}))
+    picked = named_run(args)
+    result = (read_run_steps(args, *picked, keep=True, complete=True) if picked
+              else run_steps.outcome(run_steps.NO_SESSION))
+    print(f"run_log: {steps_line(result)}")
     return 0
 
 
-def current_sha(folder):
-    out = subprocess.run(["git", "-C", folder or ".", "rev-parse", "--short", "HEAD"],
-                         capture_output=True, text=True)
-    return (out.stdout.strip() or None) if out.returncode == 0 else None
-
-
-def wrap(parser, argv):
-    """Time the command after `--`; its own status comes back whatever happens to the log."""
-    if "--" not in argv or argv.index("--") == len(argv) - 1:
-        parser.error("wrap needs a command after --")
-    split = argv.index("--")
-    command = argv[split + 1:]
-    try:
-        args = parser.parse_args(argv[:split])
-    except SystemExit:
-        args = None
-    span = None
-    if args:
-        args.sha = args.sha or current_sha(args.dir)
-        record = begin_record(args)
-        report(append(args, args.run, record))
-        span = record["span"]
-    try:
-        status = subprocess.call(command)
-    except OSError as exc:
-        print(f"run_log: cannot run {command[0]}: {exc.strerror}", file=sys.stderr)
-        status = 127
-    if status < 0:
-        status = 128 - status
-    if span:
-        report(append(args, args.run, {"ev": "end", "span": span, "exit": status}))
-    return status
-
-
-def open_spans(lines):
-    ended = {x["span"] for x in lines if x.get("ev") == "end"}
-    return [x for x in lines if x.get("ev") == "begin" and x["span"] not in ended]
+def open_steps(steps, now):
+    """The steps without an end; a detached one only until its issue's next step."""
+    out = []
+    for step in steps:
+        detached = bool(step.get("detached"))
+        later = any(s["issue"] == step["issue"] and s["start"] > step["start"] for s in steps)
+        if step["end"] is None and not (detached and later):
+            since = parse_time(step["start"])
+            out.append({"phase": step["phase"], "issue": step["issue"], "since": iso(since),
+                        "seconds": int((now - since).total_seconds()), "detached": detached})
+    return out
 
 
 def cmd_now(args):
-    lines = pick_run(args)
-    if not lines:
+    picked = named_run(args)
+    if not picked:
         print("no run log here")
         return 3
-    now = clock(args)
-    first, last = lines[0], lines[-1]
-    ended = last.get("ev") == "run_end"
-    idle = int((now - parse_time(last["t"])).total_seconds())
-    marks = {e: sum(1 for x in lines if x.get("ev") == "mark" and x.get("event") == e) for e in EVENTS}
-    begins = [x for x in lines if x.get("ev") == "begin" and x.get("issue") is not None]
+    path, lines = picked
+    now, first = clock(args), lines[0]
+    ended = run_end(lines) is not None
+    result = run_steps.outcome(None) if ended else read_run_steps(args, path, lines)
+    steps = result["steps"]
+    last = parse_time(result["last_seen"] or lines[-1]["t"])
+    idle = max(0, int((now - last).total_seconds()))
     out = {"run": first["run"], "kind": first.get("kind"), "started": first["t"],
-           "elapsed": int((now - parse_time(first["t"])).total_seconds()), **marks,
-           "issue": begins[-1]["issue"] if begins else None,
-           "open": [{"phase": x["phase"], "round": x.get("round"), "job": x.get("job"), "since": x["t"],
-                     "seconds": int((now - parse_time(x["t"])).total_seconds())}
-                    for x in open_spans(lines)],
-           "idle": idle, "ended": ended,
+           "elapsed": int((now - parse_time(first["t"])).total_seconds()), **marks(lines),
+           "issue": steps[-1]["issue"] if steps else None, "open": open_steps(steps, now),
+           "steps_unread": result["reason"], "idle": idle, "ended": ended,
            "may_have_stopped": not ended and idle >= STALE_SECONDS}
     if args.json:
         print(json.dumps(out))
         return 0
     print(f"run {out['run']} ({out['kind'] or 'unknown'}) started {out['started']}, elapsed {hms(out['elapsed'])}")
-    print(f"merged {marks['merged']}, stopped {marks['stopped']}, skipped {marks['skipped']}")
+    print(f"merged {out['merged']}, stopped {out['stopped']}, skipped {out['skipped']}")
     print(f"issue: {out['issue']}")
-    for span in out["open"]:
-        extra = "".join(f" {k} {span[k]}" for k in ("round", "job") if span[k] is not None)
-        print(f"step: {span['phase']}{extra} since {span['since']} ({hms(span['seconds'])})")
-    print(f"last line {hms(idle)} ago")
+    for step in out["open"]:
+        print(f"step: {step['phase']} issue {step['issue']} since {step['since']} ({hms(step['seconds'])})"
+              + (", end unknown" if step["detached"] else ""))
+    if result["reason"]:
+        print(f"steps not read: {result['reason']}")
+    print(f"last sign of life {hms(idle)} ago")
     if ended:
         print("run ended")
     if out["may_have_stopped"]:
-        print(f"no line for {idle // 60} min: it may have stopped")
+        print(f"no sign of life for {idle // 60} min: it may have stopped")
     return 0
 
 
-def summarize(lines):
-    """Seconds per issue and phase, each second to the innermost open span, from the ended spans."""
-    spans = {x["span"]: x for x in lines if x.get("ev") == "begin"}
-    stack, per_issue, last_t = [], {}, None
-    for x in lines:
-        if x.get("ev") not in ("begin", "end"):
-            continue
-        if stack and last_t is not None:
-            top = spans[stack[-1]]
-            phases = per_issue.setdefault(top.get("issue"), {})
-            phases[top["phase"]] = phases.get(top["phase"], 0) + secs(last_t, x["t"])
-        last_t = x["t"]
-        if x["ev"] == "end" and x["span"] in stack:
-            stack.remove(x["span"])
-        elif x["ev"] == "begin" and any(e.get("span") == x["span"] and e.get("ev") == "end" for e in lines):
-            stack.append(x["span"])
-    seen, repeats = {}, 0
-    for x in lines:
-        if x.get("ev") == "end" and spans.get(x["span"], {}).get("phase") == "suite_full":
-            begin = spans[x["span"]]
-            key = (begin.get("issue"), begin.get("sha"))
-            if begin.get("sha") is not None and key in seen:
-                repeats += 1
-            seen[key] = True
+def spans(steps):
+    return [(parse_time(s["start"]), parse_time(s["end"])) for s in steps if s["end"]]
+
+
+def phase_seconds(steps):
+    """Seconds per phase, overlapping steps of one phase counted once; None when none of them has an end."""
+    out = {}
+    for phase in run_steps.PHASES:
+        own = [s for s in steps if s["phase"] == phase]
+        if own:
+            out[phase] = round(run_steps.union(spans(own))) if spans(own) else None
+    return out
+
+
+def seconds_line(phases):
+    return ", ".join(f"{p} {'unknown' if s is None else f'{s}s'}" for p, s in phases.items())
+
+
+def summarize(lines, result):
+    first, merged = lines[0], {x["issue"] for x in lines if x.get("ev") == "mark" and x.get("event") == "merged"}
+    last = run_end(lines) or max(lines[-1]["t"], result["last_seen"] or "")
+    out = {"run": first["run"], "wall": secs(first["t"], last), "steps_unread": result["reason"]}
+    if result["reason"]:
+        return out
+    steps = result["steps"]
+    issues = {}
+    for name, times in result["issues"].items():
+        own = [s for s in steps if s["issue"] == int(name)]
+        whole = (parse_time(times["last"]) - parse_time(times["first"])).total_seconds()
+        issues[name] = {**phase_seconds(own), "other": max(0, round(whole - run_steps.union(spans(own)) - times["idle"])),
+                        "idle": times["idle"]}
+    firsts = {}
+    for step in steps:
+        firsts.setdefault(step["issue"], parse_time(step["start"]))
     gaps = {}
-    for i, x in enumerate(lines):
+    for x in lines:
         if x.get("ev") == "mark" and x.get("event") == "merged":
-            nxt = next((y for y in lines[i + 1:] if y.get("ev") == "begin" and y.get("issue") not in (None, x["issue"])), None)
-            if nxt:
-                gaps[x["issue"]] = secs(x["t"], nxt["t"])
-    unfinished = [{"issue": x.get("issue"), "phase": x["phase"]} for x in open_spans(lines)]
-    wall = secs(lines[0]["t"], lines[-1]["t"])
-    return {"run": lines[0]["run"], "wall": wall,
-            "issues": {str(k): v for k, v in per_issue.items()}, "unfinished": unfinished,
-            "gap_after_merge": {str(k): v for k, v in gaps.items()},
-            "share": {p: round(100 * sum(v.get(p, 0) for v in per_issue.values()) / wall, 1) if wall else 0.0
-                      for p in PHASES if any(p in v for v in per_issue.values())},
-            "repeat_suite_runs": repeats}
+            at = parse_time(x["t"])
+            after = [t for issue, t in firsts.items() if issue not in (None, x["issue"]) and t >= at]
+            if after:
+                gaps[str(x["issue"])] = int((min(after) - at).total_seconds())
+    full = sum(1 for s in steps if s["phase"] == "suite_full")
+    return {**out, "issues": issues, "no_issue": phase_seconds([s for s in steps if s["issue"] is None]),
+            "full_suites": full, "full_suites_per_merged_issue": round(full / len(merged), 1) if merged else None,
+            "share": {p: round(100 * s / out["wall"], 1) if out["wall"] else 0.0
+                      for p, s in phase_seconds(steps).items() if s is not None},
+            "gap_after_merge": gaps, "transcripts": result["transcripts"],
+            "unread_lines": result["unread_lines"], "steps": len(steps), "without_end": no_end(steps)}
+
+
+def print_summary(r):
+    print(f"run {r['run']}: {hms(r['wall'])} wall")
+    if r["steps_unread"]:
+        print(f"  steps not read: {r['steps_unread']}")
+        return
+    for issue, phases in r["issues"].items():
+        print(f"  issue {issue}: {seconds_line(phases)}")
+    if r["no_issue"]:
+        print(f"  no issue: {seconds_line(r['no_issue'])}")
+    per = r["full_suites_per_merged_issue"]
+    print(f"  full suites: {r['full_suites']}, per merged issue: {'n/a' if per is None else per}")
+    if r["share"]:
+        print("  share of run: " + ", ".join(f"{p} {s}%" for p, s in r["share"].items()))
+    for issue, gap in r["gap_after_merge"].items():
+        print(f"  gap after issue {issue} merged: {gap}s")
+    print(f"  {r['transcripts']} session files read, {r['unread_lines']} lines not understood, "
+          f"{r['without_end']} steps without an end")
 
 
 def cmd_summary(args):
-    try:
-        files = sorted(runs_dir(args.dir).glob("*.jsonl"))
-    except OSError:
-        files = []
-    if args.run:
-        files = [f for f in files if f.stem == args.run]
-    results = [summarize(lines) for lines in (read_run(f) for f in files[-args.last:]) if lines]
-    results = [r for r in results if any(r["issues"].values())]
-    if not results:
-        print("no timed steps")
-        return 3
-    if args.json:
+    files = [f for f in log_files(args) if args.run in (None, f.stem)][-args.last:]
+    results = [summarize(lines, read_run_steps(args, path, lines, keep=True))
+               for path, lines in ((f, read_run(f)) for f in files) if lines]
+    found = any(r.get("steps") for r in results)
+    if args.json and results:
         print(json.dumps(results))
-        return 0
-    for r in results:
-        print(f"run {r['run']}: {hms(r['wall'])} wall")
-        for issue, phases in r["issues"].items():
-            print(f"  issue {issue}: " + ", ".join(f"{p} {s}s" for p, s in phases.items()))
-        for item in r["unfinished"]:
-            print(f"  unfinished: issue {item['issue']} {item['phase']}")
-        for issue, gap in r["gap_after_merge"].items():
-            print(f"  gap after issue {issue} merged: {gap}s")
-        print("  share of run: " + ", ".join(f"{p} {s}%" for p, s in r["share"].items()))
-        print(f"  repeat suite runs on an unchanged commit: {r['repeat_suite_runs']}")
+    for r in [] if args.json else results:
+        print_summary(r)
+    if not found:
+        print("no timed steps", file=sys.stderr if args.json and results else sys.stdout)
+        return 3
     return 0
 
 
@@ -348,19 +420,6 @@ def build_parser():
     p.add_argument("--kind", choices=["auto-dev", "dev"])
     p.add_argument("--queue")
     p.add_argument("--count", type=int)
-    p = add("begin", cmd_begin, run=True)
-    p = add("wrap", None, run=True)
-    for p in (sub.choices["begin"], sub.choices["wrap"]):
-        p.add_argument("--phase", required=True, choices=PHASES)
-        p.add_argument("--issue", type=int)
-        p.add_argument("--scope", choices=["full", "focused"])
-        p.add_argument("--sha")
-    sub.choices["begin"].add_argument("--round", type=int)
-    sub.choices["begin"].add_argument("--job")
-    p = add("end", cmd_end, run=True)
-    p.add_argument("--span", required=True)
-    for name in ("exit", "tests", "applied", "declined"):
-        p.add_argument(f"--{name}", type=int)
     p = add("mark", cmd_mark, run=True)
     p.add_argument("--issue", required=True, type=int)
     p.add_argument("--event", required=True, choices=EVENTS)
@@ -373,16 +432,16 @@ def build_parser():
     group = p.add_mutually_exclusive_group()
     group.add_argument("--run", type=run_arg)
     group.add_argument("--last", type=positive, default=1)
+    p.add_argument("--session", type=session_arg, help="with --run: the session of a log that records none")
     p.add_argument("--json", action="store_true")
     return parser
 
 
 def main(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
     parser = build_parser()
-    if argv and argv[0] == "wrap":
-        return wrap(parser, argv)
     args = parser.parse_args(argv)
+    if getattr(args, "session", None) and not args.run:
+        parser.error("--session needs --run")
     return args.func(args)
 
 
