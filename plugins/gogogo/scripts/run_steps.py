@@ -41,7 +41,8 @@ DETACHED = re.compile(rf"{AMPERSAND}|(?<![\w./-])(?:nohup|setsid)(?![\w./-])")
 LEADING = re.compile(r"(?:[A-Za-z_]\w*=\S*|nohup|env|exec|setsid(?:\s+-\S+)*|time(?:\s+-p)?"
                      r"|nice(?:\s+(?:-n\s*-?\d+|-\d+|--adjustment=-?\d+))?|(?:sh|bash)\s+-\w*c"
                      r"|timeout(?:\s+(?:-[ks]\s+\S+|-\S+))*\s+\d[\d.]*[smhd]?)(?:\s+|$)")
-COMMENT = re.compile(r"""('[^']*'|"(?:\\.|[^"\\])*")|(?<!\S)#[^\n]*""", re.S)  # quoted text is kept
+COMMENT_LINE = re.compile(r"(?m)^[ \t]*#.*$")
+COMMENT = re.compile(r"(?:^|\s)#.*")
 REDIRECTION = re.compile(r"(?:(?<!\S)\d+|&)?(?:>>?|<)&?\s*\S*")
 
 
@@ -86,26 +87,21 @@ def strip_leading(text):
 
 
 def plain(command):
-    """The command without heredoc bodies, line continuations, comments and quote characters."""
+    """The command without heredoc bodies, line continuations, comment lines and quote characters."""
     text = HEREDOC.sub(lambda m: m[3], command.replace("\\\n", " "))
-    text = COMMENT.sub(lambda m: m[1] or "", text)
-    return re.sub(r"['\"]", "", text)
+    return re.sub(r"['\"]", "", COMMENT_LINE.sub("", text))
 
 
 def segments(text):
     """The words of each shell segment, without what only wraps or redirects it."""
     for part in SPLIT.split(text):
-        words = REDIRECTION.sub(" ", strip_leading(part)).split()
+        words = REDIRECTION.sub(" ", COMMENT.sub("", strip_leading(part))).split()
         if words:
             yield words
 
 
 def setting_words(text):
-    """The words of a command in the profile; of several joined by `&&` or `;`, the last one."""
-    if not isinstance(text, str):
-        return []
-    last = re.split(r"&&|;", re.sub(r"['\"]", "", text))[-1]
-    return strip_leading(last.split("|")[0]).split()
+    return strip_leading(re.sub(r"['\"]", "", text)).split() if isinstance(text, str) else []
 
 
 def script(words):

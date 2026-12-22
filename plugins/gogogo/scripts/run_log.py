@@ -148,8 +148,8 @@ def marks(lines):
 
 
 def run_end(lines):
-    """When the run closed; None while it goes on, also after an earlier close."""
-    return lines[-1]["t"] if lines[-1].get("ev") == "run_end" else None
+    """When the run last closed; None when nothing closed it."""
+    return next((x["t"] for x in reversed(lines) if x.get("ev") == "run_end"), None)
 
 
 # ---- a run's steps ----
