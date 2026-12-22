@@ -141,6 +141,10 @@ class TestReaders(RunLogCase):
         self.file().bash(10, 40, f"cd /r/x-wt-1; {FULL}")
         self.assertEqual(list(self.summary()["issues"]), ["1"])
         self.assertEqual(self.now("--at", T.format(2, 0))["issue"], 1)
+        shutil.rmtree(self.config)
+        (self.runs / f"{run}.steps.json").unlink()
+        self.assertEqual(json.loads(self.rl("summary", "--json").stdout)[0]["wall"], 0)
+        self.assertEqual(self.now("--at", T.format(2, 0))["idle"], 120)
 
 
 class TestKept(RunLogCase):

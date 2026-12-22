@@ -107,7 +107,7 @@ def report(reason):
 
 
 def read_run(path):
-    """The log's lines that can be read; [] when the file cannot be."""
+    """The log's lines that can be read, without the steps older logs hold; [] when the file cannot be."""
     lines = []
     try:
         text = path.read_text(errors="replace")
@@ -118,7 +118,7 @@ def read_run(path):
             line = json.loads(row)
         except ValueError:
             continue
-        if isinstance(line, dict) and "t" in line:
+        if isinstance(line, dict) and "t" in line and line.get("ev") not in ("begin", "end"):
             lines.append(line)
     return lines
 
