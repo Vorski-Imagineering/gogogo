@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Tests for run_log.py, the timed log of an unattended run (gogogo#360).
+"""Tests for run_log.py, the timed log of an unattended run (gogogo#360, #390).
 
 Each test runs the script as a subprocess in a temporary git repo that has a
-linked worktree, with fixed times given by --at.
+linked worktree, with fixed times given by --at, and with session files written
+into a temporary Claude Code config folder.
 
     python3 -m unittest tests.test_run_log
 """
@@ -17,11 +18,23 @@ import tempfile
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_run_steps import FULL, SESSION, SessionFile, stamp  # noqa: E402
+
 SCRIPT = Path(__file__).resolve().parents[1] / "plugins" / "gogogo" / "scripts" / "run_log.py"
-ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-ALLOWED_KEYS = {"v", "t", "run", "ev", "kind", "queue", "count", "span", "phase", "issue", "round", "job",
-                "scope", "sha", "exit", "tests", "applied", "declined", "event", "merged", "stopped", "skipped"}
+ENV = {**{k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"},
+       "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+ALLOWED_KEYS = {"v", "t", "run", "ev", "kind", "queue", "count", "issue", "sha", "event", "session",
+                "merged", "stopped", "skipped"}
+PROFILE = """+++
+[[lanes]]
+name = "automated"
+run = "python3 manage.py test --keepdb --parallel auto"
+focused = "python3 manage.py test <module> --keepdb"
++++
+"""
 T = "2026-11-29T10:{:02d}:{:02d}Z"
+OTHER = "33333333-aaaa-4bbb-8ccc-444444444444"
 
 
 def git(cwd, *args):
@@ -38,32 +51,46 @@ class RunLogCase(unittest.TestCase):
         git(self.repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
         self.tree = self.tmp / "tree"
         git(self.repo, "worktree", "add", "-q", "-b", "side", str(self.tree))
+        (self.repo / ".agents").mkdir()
+        (self.repo / ".agents" / "dev-process.md").write_text(PROFILE)
         self.runs = self.repo / ".git" / "gogogo" / "runs"
+        self.config = self.tmp / "config"
+        self.env = {**ENV, "CLAUDE_CONFIG_DIR": str(self.config)}
 
-    def rl(self, *args, cwd=None, env=None, umask=None):
-        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd or self.repo, env=env or ENV,
+    def rl(self, *args, cwd=None, env=None, umask=None, session=None):
+        env = env or {**self.env, **({"CLAUDE_CODE_SESSION_ID": session} if session else {})}
+        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd or self.repo, env=env,
                               capture_output=True, text=True,
                               preexec_fn=(lambda: os.umask(umask)) if umask is not None else None)
 
-    def start(self, at=T.format(0, 0), cwd=None):
-        out = self.rl("start", "--kind", "auto-dev", "--at", at, cwd=cwd)
+    def start(self, at=T.format(0, 0), cwd=None, session=None):
+        out = self.rl("start", "--kind", "auto-dev", "--at", at, cwd=cwd, session=session)
         self.assertEqual(out.returncode, 0, out.stderr)
         return out.stdout.strip()
 
-    def begin(self, run, phase, at, issue=1, *extra):
-        out = self.rl("begin", "--run", run, "--phase", phase, "--issue", str(issue), "--at", at, *extra)
-        self.assertEqual(out.returncode, 0, out.stderr)
+    def mark(self, run, issue, event, at, session=None):
+        out = self.rl("mark", "--run", run, "--issue", str(issue), "--event", event, "--at", at, session=session)
+        self.assertEqual((out.returncode, out.stderr), (0, ""))
+
+    def close(self, run, at, session=None):
+        out = self.rl("close", "--run", run, "--at", at, session=session)
+        self.assertEqual((out.returncode, out.stderr), (0, ""))
         return out.stdout.strip()
 
-    def end(self, run, span, at, *extra):
-        out = self.rl("end", "--run", run, "--span", span, "--at", at, *extra)
-        self.assertEqual(out.returncode, 0, out.stderr)
+    def file(self, **kwargs):
+        return SessionFile(self.config, **kwargs)
 
     def lines(self, run):
         return [json.loads(x) for x in (self.runs / f"{run}.jsonl").read_text().splitlines()]
 
+    def kept(self, run):
+        path = self.runs / f"{run}.steps.json"
+        return json.loads(path.read_text()) if path.exists() else None
+
     def now(self, *args):
-        return self.rl("now", "--json", *args)
+        out = self.rl("now", "--json", *args)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        return json.loads(out.stdout)
 
     def summary(self, *args):
         out = self.rl("summary", "--json", *args)
@@ -79,168 +106,226 @@ class TestLocation(RunLogCase):
         self.assertFalse((self.tree / "gogogo").exists())
 
 
-class TestSpans(RunLogCase):
-    def test_2_a_span_without_end_is_open_and_unfinished(self):
-        run = self.start()
-        span = self.begin(run, "build", T.format(0, 10))
-        self.begin(run, "review", T.format(0, 20), 1, "--round", "1")
-        out = json.loads(self.now("--at", T.format(1, 0)).stdout)
-        self.assertEqual([s["phase"] for s in out["open"]], ["build", "review"])
-        self.assertEqual(out["open"][0]["since"], T.format(0, 10))
-        self.end(run, span, T.format(0, 50))
-        out = json.loads(self.now("--at", T.format(1, 0)).stdout)
-        self.assertEqual([s["phase"] for s in out["open"]], ["review"])
-        self.assertIn({"issue": 1, "phase": "review"}, self.summary()["unfinished"])
-
-    def test_3_wrap_returns_the_commands_status_and_leaves_its_output(self):
-        run = self.start()
-        out = self.rl("wrap", "--run", run, "--phase", "suite_full", "--issue", "1", "--at", T.format(0, 5),
-                      "--", "sh", "-c", "echo out; echo err >&2; exit 3")
-        self.assertEqual((out.returncode, out.stdout, out.stderr), (3, "out\n", "err\n"))
-        last = self.lines(run)[-1]
-        self.assertEqual((last["ev"], last["exit"]), ("end", 3))
-
-    def test_4_an_unwritable_log_never_stops_the_command(self):
-        run = self.start()
-        path = self.runs / f"{run}.jsonl"
-        path.unlink()
-        path.mkdir()
-        out = self.rl("begin", "--run", run, "--phase", "build")
-        self.assertEqual(out.returncode, 0)
-        self.assertIn("run_log: not written:", out.stderr)
-        out = self.rl("wrap", "--run", run, "--phase", "build", "--", "sh", "-c", "echo ran; exit 5")
-        self.assertEqual((out.returncode, out.stdout), (5, "ran\n"))
-
-    def test_5_an_unknown_phase_is_a_bad_argument_and_writes_nothing(self):
-        run = self.start()
-        out = self.rl("begin", "--run", run, "--phase", "nap")
-        self.assertEqual(out.returncode, 2)
-        self.assertEqual(len(self.lines(run)), 1)
-        out = self.rl("wrap", "--run", run, "--phase", "nap", "--", "sh", "-c", "echo ran; exit 4")
-        self.assertEqual((out.returncode, out.stdout), (4, "ran\n"))
-        self.assertEqual(len(self.lines(run)), 1)
-
-
 class TestReaders(RunLogCase):
     def test_6_now_shows_the_newer_run_and_run_names_the_older(self):
         older = self.start(T.format(0, 0))
         newer = self.start(T.format(5, 0))
-        self.assertEqual(json.loads(self.now("--at", T.format(6, 0)).stdout)["run"], newer)
-        self.assertEqual(json.loads(self.now("--run", older, "--at", T.format(6, 0)).stdout)["run"], older)
+        self.assertEqual(self.now("--at", T.format(6, 0))["run"], newer)
+        self.assertEqual(self.now("--run", older, "--at", T.format(6, 0))["run"], older)
 
     def test_7_no_evidence_exits_3(self):
         out = self.rl("now")
         self.assertEqual((out.returncode, out.stdout.strip()), (3, "no run log here"))
-        run = self.start()
-        self.begin(run, "build", T.format(0, 10))
-        out = self.rl("summary")
-        self.assertEqual((out.returncode, out.stdout.strip()), (3, "no timed steps"))
+        for args in ((), ("--json",)):
+            out = self.rl("summary", *args)
+            self.assertEqual((out.returncode, out.stdout.strip()), (3, "no timed steps"))
 
     def test_summary_last_must_be_positive(self):
-        run = self.start()
-        span = self.begin(run, "build", T.format(0, 10))
-        self.end(run, span, T.format(0, 20))
+        self.start()
         for value in ("0", "-1"):
             self.assertEqual(self.rl("summary", "--last", value).returncode, 2, value)
 
-    def suites(self, first, second):
-        run = self.start()
-        for n, sha in enumerate((first, second)):
-            span = self.begin(run, "suite_full", T.format(n, 0), 1, "--sha", sha)
-            self.end(run, span, T.format(n, 30), "--exit", "0")
-        return self.summary("--run", run)
-
-    def test_8_repeat_suite_runs_count_an_unchanged_commit(self):
-        self.assertEqual(self.suites("abc1234", "abc1234")["repeat_suite_runs"], 1)
-        self.assertEqual(self.suites("abc1234", "a999999")["repeat_suite_runs"], 0)
-
-    def test_9_each_second_goes_to_the_innermost_span(self):
-        run = self.start()
-        build = self.begin(run, "build", T.format(0, 10))
-        suite = self.begin(run, "suite_full", T.format(0, 20))
-        self.end(run, suite, T.format(0, 50))
-        self.end(run, build, T.format(1, 40))
-        phases = self.summary()["issues"]["1"]
-        self.assertEqual(phases, {"build": 60, "suite_full": 30})
-        self.assertEqual(sum(phases.values()), 90)
-
-    def test_10_the_gap_runs_from_a_merge_to_the_next_issues_first_begin(self):
-        run = self.start()
-        self.end(run, self.begin(run, "merge", T.format(4, 0), 1), T.format(4, 30))
-        out = self.rl("mark", "--run", run, "--issue", "1", "--event", "merged", "--at", T.format(5, 0))
-        self.assertEqual(out.returncode, 0)
-        self.end(run, self.begin(run, "branch", T.format(5, 40), 2), T.format(5, 50))
-        self.assertEqual(self.summary()["gap_after_merge"], {"1": 40})
-
     def test_13_a_run_quiet_for_over_30_minutes_may_have_stopped(self):
-        run = self.start()
-        self.begin(run, "build", T.format(0, 0))
+        self.start()
         quiet = self.rl("now", "--at", "2026-11-29T10:31:00Z")
         self.assertIn("may have stopped", quiet.stdout)
         recent = self.rl("now", "--at", "2026-11-29T10:29:00Z")
         self.assertNotIn("may have stopped", recent.stdout)
 
+    def test_a_log_of_steps_logged_by_hand_is_still_read(self):
+        run = self.start(session=SESSION)
+        with open(self.runs / f"{run}.jsonl", "a") as f:
+            for ev in ("begin", "end"):
+                f.write(json.dumps({"v": 1, "t": T.format(1, 0), "run": run, "ev": ev, "span": "abc123",
+                                    "phase": "build", "issue": 9}) + "\n")
+        self.file().bash(10, 40, f"cd /r/x-wt-1; {FULL}")
+        self.assertEqual(list(self.summary()["issues"]), ["1"])
+        self.assertEqual(self.now("--at", T.format(2, 0))["issue"], 1)
+        shutil.rmtree(self.config)
+        (self.runs / f"{run}.steps.json").unlink()
+        self.assertEqual(json.loads(self.rl("summary", "--json").stdout)[0]["wall"], 0)
+        self.assertEqual(self.now("--at", T.format(2, 0))["idle"], 120)
+
+
+class TestKept(RunLogCase):
+    """What was read outlives the session files, and a worse read never replaces it."""
+
+    def closed_run(self):
+        run = self.start(session=SESSION)
+        self.file().bash(10, 40, f"cd /r/x-wt-1; {FULL}").bash(50, 55, f"cd /r/x-wt-2; {FULL} &")
+        self.file(agent="agent-a").say(1, "x")
+        return run, self.close(run, T.format(2, 0), session=SESSION)
+
+    def test_13_close_keeps_the_steps_and_says_how_many(self):
+        run, said = self.closed_run()
+        self.assertEqual(said, "run_log: 2 steps read for 2 issues, 1 without an end")
+        kept = self.kept(run)
+        self.assertEqual((kept["v"], kept["run"], kept["complete"], len(kept["steps"])), (1, run, True, 2))
+        self.assertEqual([f.name for f in self.runs.iterdir() if f.name.endswith(".tmp")], [])
+
+    def test_13_the_steps_outlive_the_session_files(self):
+        run, _ = self.closed_run()
+        before = self.summary()
+        shutil.rmtree(self.config)
+        self.assertEqual(self.summary(), before)
+        self.assertEqual(before["steps"], 2)
+        self.assertEqual(before["steps_unread"], None)
+
+    def test_13_a_read_that_finds_fewer_session_files_does_not_replace_it(self):
+        run, _ = self.closed_run()
+        before = self.kept(run)
+        (self.config / "projects" / "-some-repo" / SESSION / "subagents" / "agent-a.jsonl").unlink()
+        self.assertEqual(self.summary()["transcripts"], 2)
+        self.assertEqual(self.kept(run), before)
+
+    def test_14_a_failed_read_leaves_the_file_and_shows_its_reason(self):
+        run, _ = self.closed_run()
+        before = self.kept(run)
+        self.file().path.write_text('{"type":"new"}\n')
+        out = self.rl("summary")
+        self.assertEqual(out.returncode, 3)
+        self.assertIn("  steps not read: session files not understood (Claude Code 9.9.9)", out.stdout)
+        self.assertEqual(self.kept(run), before)
+
+    def test_close_of_a_run_that_cannot_be_read_says_why(self):
+        run = self.start(session=SESSION)
+        self.assertEqual(self.close(run, T.format(2, 0)), "run_log: steps not read: session files not found")
+        self.assertIsNone(self.kept(run))
+        run = self.start(T.format(3, 0))
+        self.assertEqual(self.close(run, T.format(4, 0)), "run_log: steps not read: no session recorded")
+
+    def test_a_steps_file_that_cannot_be_written_is_said_and_stops_nothing(self):
+        run = self.start(session=SESSION)
+        self.file().bash(10, 40, FULL)
+        (self.runs / f"{run}.steps.json").mkdir()
+        out = self.rl("close", "--run", run, "--at", T.format(2, 0))
+        self.assertEqual((out.returncode, out.stdout.strip()),
+                         (0, "run_log: 1 steps read for 0 issues, 0 without an end"))
+        self.assertEqual(out.stderr, "run_log: not written: Is a directory\n")
+
+    def test_the_session_files_are_in_the_home_folder_by_default(self):
+        self.start(session=SESSION)
+        SessionFile(self.tmp / ".claude").bash(10, 40, FULL)
+        env = {**{k: v for k, v in ENV.items() if k != "CLAUDE_CONFIG_DIR"}, "HOME": str(self.tmp)}
+        self.assertEqual(self.rl("summary", env=env).returncode, 0)
+
+    def test_a_kept_file_that_cannot_be_read_is_replaced(self):
+        run, _ = self.closed_run()
+        for text in ("{", "[]", "{}"):
+            (self.runs / f"{run}.steps.json").write_text(text)
+            self.summary()
+            self.assertEqual(len(self.kept(run)["steps"]), 2)
+
+    def test_15_start_keeps_the_newest_earlier_run_nothing_closed(self):
+        run = self.start(session=SESSION)
+        self.file().bash(10, 40, FULL)
+        self.assertEqual(self.summary()["steps"], 1)
+        self.assertFalse(self.kept(run)["complete"])
+        self.file().bash(50, 60, FULL).bash(310, 320, FULL)
+        before = self.lines(run)
+        out = self.rl("start", "--at", T.format(5, 0), session=SESSION)
+        self.assertEqual(out.stderr, f"run_log: run {run} was never closed: 2 steps read for 0 issues, 0 without an end\n")
+        self.assertRegex(out.stdout, r"^\d{8}T\d{6}Z-[0-9a-f]{4}\n$")
+        self.assertEqual(self.lines(run), before)
+        self.assertEqual((self.kept(run)["complete"], len(self.kept(run)["steps"])), (True, 2))
+
+    def test_15_a_run_is_caught_up_once_also_after_a_summary(self):
+        run = self.start(session=SESSION)
+        self.file().bash(10, 40, FULL)
+        (self.runs / f"{self.start(T.format(5, 0), session=SESSION)}.jsonl").unlink()
+        self.assertEqual(self.summary("--run", run)["steps"], 1)
+        self.assertTrue(self.kept(run)["complete"])
+        self.assertEqual(self.rl("start", "--at", T.format(6, 0)).stderr, "")
+
+    def test_15_a_closed_run_or_an_older_one_is_not_caught_up(self):
+        self.start(session=SESSION)
+        closed = self.start(T.format(1, 0), session=OTHER)
+        self.close(closed, T.format(2, 0))
+        self.start(T.format(9, 0), session=OTHER)          # newer than the run below, so not earlier
+        out = self.rl("start", "--at", T.format(3, 0), session=OTHER)
+        self.assertEqual(out.stderr, "")
+
+    def test_15_a_run_whose_steps_cannot_be_read_is_said_in_one_line(self):
+        run = self.start(session=SESSION)
+        out = self.rl("start", "--at", T.format(5, 0))
+        self.assertEqual(out.stderr, f"run_log: run {run} was never closed: steps not read: session files not found\n")
+
+
+class TestWindows(RunLogCase):
+    def steps(self, run):
+        self.summary("--run", run)
+        return [s["start"] for s in self.kept(run)["steps"]]
+
+    def test_16_two_runs_in_one_session_show_only_their_own_steps(self):
+        first = self.start(session=SESSION)
+        second = self.start(T.format(5, 0), session=SESSION)
+        third = self.start(T.format(10, 0), session=SESSION)
+        self.file().bash(10, 20, FULL).bash(310, 320, FULL).bash(610, 620, FULL).bash(700, 710, FULL)
+        self.close(third, T.format(11, 0), session=SESSION)
+        self.assertEqual(self.steps(first), [stamp(10)])
+        self.assertEqual(self.steps(second), [stamp(310)])
+        self.assertEqual(self.steps(third), [stamp(610)])
+
+    def test_16_two_starts_in_the_same_second_do_not_end_each_other(self):
+        first = self.start(session=SESSION)
+        self.start(session=SESSION)
+        self.file().bash(10, 20, FULL)
+        self.assertEqual(self.steps(first), [stamp(10)])
+
+    def test_16_a_run_closed_twice_ends_at_its_last_close(self):
+        run = self.start(session=SESSION)
+        self.close(run, T.format(1, 0), session=SESSION)
+        self.mark(run, 1, "merged", T.format(3, 0), session=SESSION)
+        self.file().bash(10, 20, FULL).bash(120, 130, "git push")
+        self.assertEqual(self.steps(run), [stamp(10)])
+        self.close(run, T.format(5, 0), session=SESSION)
+        self.assertEqual(self.steps(run), [stamp(10), stamp(120)])
+        self.assertEqual(self.summary()["wall"], 300)
+
+    def test_16_another_sessions_start_does_not_end_a_run(self):
+        first = self.start(session=SESSION)
+        self.start(T.format(5, 0), session=OTHER)
+        self.file().bash(10, 20, FULL).bash(310, 320, FULL)
+        self.assertEqual(self.steps(first), [stamp(10), stamp(310)])
+
+    def test_16_a_run_of_two_sessions_shows_the_steps_of_both(self):
+        run = self.start(session=SESSION)
+        self.mark(run, 1, "merged", T.format(1, 0), session=OTHER)
+        self.file().bash(10, 20, FULL)
+        self.file(session=OTHER).bash(70, 80, FULL)
+        self.assertEqual(self.steps(run), [stamp(10), stamp(70)])
+
+    def test_16_a_session_is_named_for_a_log_that_records_none(self):
+        run = self.start()
+        self.file().bash(10, 20, FULL)
+        self.assertEqual(self.rl("summary", "--run", run).returncode, 3)
+        self.assertEqual(self.summary("--run", run, "--session", SESSION)["steps"], 1)
+        self.assertEqual(self.summary("--run", run)["steps"], 1)
+
 
 class TestWrites(RunLogCase):
     def test_11_every_line_is_one_json_object_of_known_keys(self):
-        run = self.start()
-        span = self.begin(run, "build", T.format(0, 1), 7, "--round", "2", "--job", "rev", "--sha", "abc")
-        self.end(run, span, T.format(0, 2), "--exit", "0", "--tests", "4", "--applied", "1", "--declined", "0")
-        self.rl("wrap", "--run", run, "--phase", "suite_full", "--scope", "full", "--issue", "7", "--", "true")
-        self.rl("mark", "--run", run, "--issue", "7", "--event", "merged", "--sha", "abc")
-        self.rl("close", "--run", run)
+        run = self.start(session=SESSION)
+        self.rl("mark", "--run", run, "--issue", "7", "--event", "merged", "--sha", "abc", session=SESSION)
+        self.rl("close", "--run", run, session=SESSION)
         lines = self.lines(run)
-        self.assertEqual({x["ev"] for x in lines}, {"run_start", "begin", "end", "mark", "run_end"})
+        self.assertEqual([x["ev"] for x in lines], ["run_start", "mark", "run_end"])
         for line in lines:
             self.assertLessEqual(set(line), ALLOWED_KEYS)
-            self.assertEqual(line["v"], 1)
-            if "phase" in line:
-                self.assertIn(line["phase"], ["preflight", "triage", "branch", "locate", "build", "suite_focused",
-                                              "suite_full", "spec_check", "review", "verify", "gates", "push",
-                                              "ci", "merge", "card_move"])
+            self.assertEqual((line["v"], line["session"]), (1, SESSION))
 
     def test_12_eight_writers_at_once_lose_no_line(self):
         run = self.start()
-        loop = (f"for i in 1 2 3 4 5 6 7 8 9 10; do {sys.executable} {SCRIPT} begin --run {run} "
-                f"--phase build --issue 1 >/dev/null; done")
-        procs = [subprocess.Popen(["sh", "-c", loop], cwd=self.repo, env=ENV) for _ in range(8)]
+        loop = (f"for i in 1 2 3 4 5 6 7 8 9 10; do {sys.executable} {SCRIPT} mark --run {run} "
+                f"--issue 1 --event merged >/dev/null; done")
+        procs = [subprocess.Popen(["sh", "-c", loop], cwd=self.repo, env=self.env) for _ in range(8)]
         for proc in procs:
             self.assertEqual(proc.wait(), 0)
         self.assertEqual(len(self.lines(run)), 81)
 
 
-ALL_PHASES = ["preflight", "triage", "branch", "locate", "build", "suite_focused", "suite_full", "spec_check",
-              "review", "verify", "gates", "push", "ci", "merge", "card_move"]
-HEX6 = r"^[0-9a-f]{6}$"
-
-
 class TestArguments(RunLogCase):
-    def test_every_phase_is_accepted_and_recorded(self):
-        run = self.start()
-        for phase in ALL_PHASES:
-            out = self.rl("begin", "--run", run, "--phase", phase)
-            self.assertEqual(out.returncode, 0, phase)
-            self.assertEqual(self.lines(run)[-1]["phase"], phase)
-        self.assertEqual(len(self.lines(run)), 16)
-        for phase in ("nap", "Build", ""):
-            self.assertEqual(self.rl("begin", "--run", run, "--phase", phase).returncode, 2, phase)
-        self.assertEqual(len(self.lines(run)), 16)
-
-    def test_every_phase_is_accepted_by_wrap(self):
-        run = self.start()
-        for phase in ALL_PHASES:
-            out = self.rl("wrap", "--run", run, "--phase", phase, "--", "true")
-            self.assertEqual(out.returncode, 0, phase)
-        self.assertEqual(len(self.lines(run)), 31)
-
     def test_choices_are_accepted(self):
-        run = self.start()
-        for scope in ("full", "focused"):
-            self.assertEqual(self.rl("begin", "--run", run, "--phase", "build", "--scope", scope).returncode, 0)
-            self.assertEqual(self.lines(run)[-1]["scope"], scope)
-            self.assertEqual(self.rl("wrap", "--run", run, "--phase", "build", "--scope", scope, "--",
-                                     "true").returncode, 0)
-            self.assertEqual(self.lines(run)[-2]["scope"], scope)
         for kind in ("auto-dev", "dev"):
             run = self.rl("start", "--kind", kind).stdout.strip()
             self.assertEqual(self.lines(run)[0]["kind"], kind)
@@ -250,17 +335,12 @@ class TestArguments(RunLogCase):
 
     def test_a_bad_argument_exits_2_and_writes_nothing(self):
         run = self.start()
-        bad = [("begin", "--phase", "build"),
-               ("begin", "--run", run),
-               ("begin", "--run", "nope", "--phase", "build"),
-               ("begin", "--run", run, "--phase", "build", "--scope", "wide"),
-               ("begin", "--run", run, "--phase", "build", "--issue", "x"),
-               ("begin", "--run", run, "--phase", "build", "--at", "yesterday"),
-               ("end", "--span", "abc123"),
-               ("end", "--run", run),
-               ("mark", "--run", run, "--event", "merged"),
+        bad = [("mark", "--run", run, "--event", "merged"),
                ("mark", "--run", run, "--issue", "1"),
                ("mark", "--run", run, "--issue", "1", "--event", "lost"),
+               ("mark", "--run", run, "--issue", "x", "--event", "merged"),
+               ("mark", "--run", run, "--issue", "1", "--event", "merged", "--at", "yesterday"),
+               ("mark", "--run", "nope", "--issue", "1", "--event", "merged"),
                ("mark", "--issue", "1", "--event", "merged"),
                ("close",),
                ("start", "--kind", "weekly"),
@@ -268,81 +348,29 @@ class TestArguments(RunLogCase):
                ("now", "--run", "nope"),
                ("summary", "--run", "nope"),
                ("summary", "--last", "x"),
+               ("summary", "--session", SESSION),
+               ("summary", "--run", run, "--session", "../x"),
+               ("summary", "--run", run, "--last", "2"),
                ()]
         for args in bad:
             out = self.rl(*args)
             self.assertEqual(out.returncode, 2, args)
         self.assertEqual(len(self.lines(run)), 1)
 
-    def test_wrap_with_a_bad_argument_still_runs_and_writes_nothing(self):
+    def test_20_the_commands_that_logged_steps_are_gone(self):
         run = self.start()
-        for args in (("--run", run), ("--phase", "build"), ("--run", "nope", "--phase", "build")):
-            out = self.rl("wrap", *args, "--", "sh", "-c", "echo ran; exit 6")
-            self.assertEqual((out.returncode, out.stdout), (6, "ran\n"), args)
-            self.assertNotIn("not written", out.stderr)
+        for args in (("begin", "--run", run, "--phase", "build"), ("end", "--run", run, "--span", "abc123"),
+                     ("wrap", "--run", run, "--phase", "build", "--", "true")):
+            out = self.rl(*args)
+            self.assertEqual(out.returncode, 2, args)
+            self.assertIn("invalid choice", out.stderr)
         self.assertEqual(len(self.lines(run)), 1)
 
     def test_summary_last_one_and_two_are_accepted(self):
-        run = self.start()
-        self.end(run, self.begin(run, "build", T.format(0, 10)), T.format(0, 20))
+        self.start(session=SESSION)
+        self.file().bash(10, 20, FULL)
         for value in ("1", "2"):
             self.assertEqual(self.rl("summary", "--last", value).returncode, 0, value)
-
-
-class TestWrap(RunLogCase):
-    def test_wrap_needs_a_command(self):
-        run = self.start()
-        for tail in (("--",), ()):
-            out = self.rl("wrap", "--run", run, "--phase", "build", *tail)
-            self.assertEqual(out.returncode, 2, tail)
-        out = self.rl("wrap", "--run", run, "--phase", "build", "--", "true")
-        self.assertEqual(out.returncode, 0)
-        self.assertEqual(len(self.lines(run)), 3)
-
-    def test_a_command_that_cannot_start_exits_127(self):
-        run = self.start()
-        for command in (["no-such-command-xyz"], ["no-such-command-xyz", "arg"]):
-            out = self.rl("wrap", "--run", run, "--phase", "build", "--", *command)
-            self.assertEqual(out.returncode, 127, command)
-            self.assertIn("no-such-command-xyz: No such file or directory", out.stderr)
-            self.assertNotIn("arg:", out.stderr)
-            self.assertEqual(self.lines(run)[-1]["exit"], 127)
-
-    def test_a_command_killed_by_a_signal_exits_128_plus_the_signal(self):
-        run = self.start()
-        out = self.rl("wrap", "--run", run, "--phase", "build", "--", "sh", "-c", "kill -TERM $$")
-        self.assertEqual(out.returncode, 143)
-        self.assertEqual(self.lines(run)[-1]["exit"], 143)
-
-    def test_a_command_that_succeeds_exits_0_and_its_end_says_so(self):
-        run = self.start()
-        out = self.rl("wrap", "--run", run, "--phase", "build", "--issue", "4", "--", "true")
-        self.assertEqual(out.returncode, 0)
-        begin, end = self.lines(run)[-2:]
-        self.assertEqual((begin["ev"], begin["phase"], begin["issue"]), ("begin", "build", 4))
-        self.assertEqual((end["ev"], end["span"], end["exit"]), ("end", begin["span"], 0))
-        self.assertRegex(begin["span"], HEX6)
-
-    def test_wrap_records_the_commit_it_ran_on_unless_given_one(self):
-        head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=self.repo, env=ENV,
-                              capture_output=True, text=True).stdout.strip()
-        run = self.start()
-        self.rl("wrap", "--run", run, "--phase", "suite_full", "--", "true")
-        self.assertEqual(self.lines(run)[-2]["sha"], head)
-        self.rl("wrap", "--run", run, "--phase", "suite_full", "--sha", "zzz9999", "--", "true")
-        self.assertEqual(self.lines(run)[-2]["sha"], "zzz9999")
-        self.rl("wrap", "--run", run, "--phase", "suite_full", "--dir", str(self.tree), "--", "true",
-                cwd=self.tmp)
-        self.assertEqual(self.lines(run)[-2]["sha"], head)
-
-    def test_wrap_outside_a_repo_runs_the_command_and_records_no_commit(self):
-        plain = self.tmp / "plain"
-        plain.mkdir()
-        out = self.rl("wrap", "--run", "20261129T100000Z-abcd", "--phase", "build", "--", "sh", "-c", "exit 7",
-                      cwd=plain)
-        self.assertEqual(out.returncode, 7)
-        self.assertIn("run_log: not written:", out.stderr)
-        self.assertEqual(list(plain.iterdir()), [])
 
 
 class TestFields(RunLogCase):
@@ -356,30 +384,15 @@ class TestFields(RunLogCase):
         bare = self.rl("start", "--at", T.format(0, 0)).stdout.strip()
         self.assertEqual(self.lines(bare), [{"v": 1, "t": T.format(0, 0), "run": bare, "ev": "run_start"}])
 
-    def test_begin_writes_every_option(self):
-        run = self.start()
-        out = self.rl("begin", "--run", run, "--phase", "review", "--issue", "7", "--round", "2", "--job", "rev",
-                      "--scope", "focused", "--sha", "abc", "--at", T.format(0, 5))
-        span = out.stdout.strip()
-        self.assertRegex(span, HEX6)
-        self.assertEqual(self.lines(run)[-1], {"v": 1, "t": T.format(0, 5), "run": run, "ev": "begin",
-                                               "span": span, "phase": "review", "issue": 7, "round": 2,
-                                               "job": "rev", "scope": "focused", "sha": "abc"})
-        out = self.rl("begin", "--run", run, "--phase", "ci", "--at", T.format(0, 6))
-        self.assertEqual(self.lines(run)[-1], {"v": 1, "t": T.format(0, 6), "run": run, "ev": "begin",
-                                               "span": out.stdout.strip(), "phase": "ci"})
+    def test_12_start_records_the_session_and_prints_only_the_run_id(self):
+        out = self.rl("start", "--at", T.format(0, 0), session=SESSION)
+        self.assertRegex(out.stdout, r"^20261129T100000Z-[0-9a-f]{4}\n$")
+        self.assertEqual(out.stderr, "")
+        self.assertEqual(self.lines(out.stdout.strip())[0]["session"], SESSION)
 
-    def test_end_writes_every_option_and_keeps_a_zero(self):
-        run = self.start()
-        out = self.rl("end", "--run", run, "--span", "abc123", "--exit", "0", "--tests", "4", "--applied", "2",
-                      "--declined", "3", "--at", T.format(0, 5))
-        self.assertEqual(out.returncode, 0)
-        self.assertEqual(self.lines(run)[-1], {"v": 1, "t": T.format(0, 5), "run": run, "ev": "end",
-                                               "span": "abc123", "exit": 0, "tests": 4, "applied": 2,
-                                               "declined": 3})
-        self.rl("end", "--run", run, "--span", "abc123", "--at", T.format(0, 6))
-        self.assertEqual(self.lines(run)[-1], {"v": 1, "t": T.format(0, 6), "run": run, "ev": "end",
-                                               "span": "abc123"})
+    def test_a_session_value_that_is_no_id_is_not_written(self):
+        run = self.start(session="a/b *")
+        self.assertNotIn("session", self.lines(run)[0])
 
     def test_mark_writes_its_options(self):
         run = self.start()
@@ -394,21 +407,19 @@ class TestFields(RunLogCase):
 
     def test_close_counts_each_outcome(self):
         run = self.start()
-        self.begin(run, "build", T.format(0, 1))
         for issue, event in ((1, "merged"), (2, "merged"), (3, "stopped")):
-            self.rl("mark", "--run", run, "--issue", str(issue), "--event", event, "--at", T.format(0, 2))
-        out = self.rl("close", "--run", run, "--at", T.format(0, 9))
-        self.assertEqual(out.returncode, 0)
+            self.mark(run, issue, event, T.format(0, 2))
+        self.close(run, T.format(0, 9))
         self.assertEqual(self.lines(run)[-1], {"v": 1, "t": T.format(0, 9), "run": run, "ev": "run_end",
                                                "merged": 2, "stopped": 1, "skipped": 0})
 
     def test_a_time_is_written_in_utc(self):
         run = self.start()
-        env = {**ENV, "TZ": "Asia/Tokyo"}
+        env = {**self.env, "TZ": "Asia/Tokyo"}
         for given in ("2026-11-29T10:00:00", "2026-11-29T10:00:00Z", "2026-11-29T12:00:00+02:00",
                       "2026-11-29T19:00:00+09:00"):
             before = len(self.lines(run))
-            out = self.rl("begin", "--run", run, "--phase", "build", "--at", given, env=env)
+            out = self.rl("mark", "--run", run, "--issue", "1", "--event", "merged", "--at", given, env=env)
             self.assertEqual(out.returncode, 0, out.stderr)
             self.assertEqual(len(self.lines(run)), before + 1, given)
             self.assertEqual(self.lines(run)[-1]["t"], "2026-11-29T10:00:00Z", given)
@@ -420,18 +431,18 @@ class TestFields(RunLogCase):
     def test_a_line_that_cannot_be_read_does_not_hide_the_lines_after_it(self):
         run = self.start()
         with open(self.runs / f"{run}.jsonl", "a") as f:
-            f.write("this is not json\n")
-        self.begin(run, "build", T.format(0, 10))
-        self.assertEqual([s["phase"] for s in json.loads(self.now("--at", T.format(1, 0)).stdout)["open"]],
-                         ["build"])
+            f.write("this is not json\n[]\n{}\n")
+        with open(self.runs / f"{run}.jsonl", "ab") as f:
+            f.write(b"\xff\n")
+        self.mark(run, 1, "merged", T.format(0, 10))
+        self.assertEqual(self.now("--at", T.format(1, 0))["merged"], 1)
 
 
 class TestNotWritten(RunLogCase):
     def test_a_missing_file_is_said_once_with_the_reason_and_exits_0(self):
-        out = self.rl("begin", "--run", "20261129T100000Z-abcd", "--phase", "build")
+        out = self.rl("mark", "--run", "20261129T100000Z-abcd", "--issue", "1", "--event", "merged")
         self.assertEqual(out.returncode, 0)
-        self.assertEqual(out.stderr, "run_log: not written: No such file or directory\n")
-        self.assertEqual(out.stdout.strip().__len__(), 6)
+        self.assertEqual((out.stdout, out.stderr), ("", "run_log: not written: No such file or directory\n"))
         self.assertFalse((self.runs / "20261129T100000Z-abcd.jsonl").exists())
 
     def test_outside_a_repo_nothing_is_written_and_the_readers_have_nothing(self):
@@ -440,11 +451,12 @@ class TestNotWritten(RunLogCase):
         out = self.rl("start", cwd=plain)
         self.assertEqual(out.returncode, 0)
         self.assertRegex(out.stdout.strip(), r"^\d{8}T\d{6}Z-[0-9a-f]{4}$")
-        self.assertTrue(out.stderr.startswith("run_log: not written:"))
-        for args in (("end", "--span", "a"), ("mark", "--issue", "1", "--event", "merged"), ("close",)):
+        self.assertEqual(out.stderr, "run_log: not written: not a git repository\n")
+        for args in (("mark", "--issue", "1", "--event", "merged"), ("close",)):
             out = self.rl(*args[:1], "--run", "20261129T100000Z-abcd", *args[1:], cwd=plain)
             self.assertEqual(out.returncode, 0, args)
             self.assertTrue(out.stderr.startswith("run_log: not written:"), args)
+        self.assertEqual(out.stdout, "run_log: steps not read: no session recorded\n")
         out = self.rl("now", cwd=plain)
         self.assertEqual((out.returncode, out.stdout.strip()), (3, "no run log here"))
         out = self.rl("summary", cwd=plain)
@@ -460,91 +472,112 @@ class TestNotWritten(RunLogCase):
             shim = shims / "git"
             shim.write_text(f"#!/bin/sh\n{body}\n")
             shim.chmod(0o755)
-            env = {**ENV, "PATH": f"{shims}:{ENV['PATH']}"}
+            env = {**self.env, "PATH": f"{shims}:{ENV['PATH']}"}
             out = self.rl("start", cwd=plain, env=env)
             self.assertEqual(out.returncode, 0, name)
             self.assertTrue(out.stderr.startswith("run_log: not written:"), name)
             self.assertEqual(list(plain.iterdir()), [], name)
 
+    def test_a_repo_without_a_profile_still_reads_the_common_steps(self):
+        (self.repo / ".agents" / "dev-process.md").unlink()
+        run = self.start(session=SESSION)
+        self.file().bash(10, 20, "git push").bash(30, 40, FULL)
+        self.assertEqual(self.close(run, T.format(1, 0)), "run_log: 1 steps read for 0 issues, 0 without an end")
+
 
 class TestNow(RunLogCase):
     def scenario(self):
-        run = self.start(T.format(0, 0))
-        self.rl("begin", "--run", run, "--phase", "build", "--issue", "7", "--round", "2", "--job", "rev",
-                "--at", T.format(0, 10))
-        self.rl("begin", "--run", run, "--phase", "review", "--issue", "7", "--at", T.format(30, 0))
+        """A run with a review and a detached suite open on issue 7, and four outcomes."""
+        run = self.start(T.format(0, 0), session=SESSION)
+        main = self.file()
+        main.bash(10, 60, f"cd /r/x-wt-7; {FULL}").bash(70, 71, f"cd /r/x-wt-7; nohup {FULL} &")
+        main.bash(75, 80, "cd /r/x-wt-7; git push").bash(100, 101, f"cd /r/x-wt-7; {FULL} &")
+        self.file(agent="agent-r", meta={"name": "code-review"}).say(90, "review /r/x-wt-7").say(3600, "still going")
         for issue, event, at in ((5, "merged", T.format(40, 0)), (6, "stopped", T.format(41, 0)),
-                                 (8, "merged", T.format(42, 0))):
-            self.rl("mark", "--run", run, "--issue", str(issue), "--event", event, "--at", at)
-        self.rl("begin", "--run", run, "--phase", "verify", "--issue", "7", "--job", "j", "--at", "2026-11-29T11:00:00Z")
-        self.rl("mark", "--run", run, "--issue", "9", "--event", "skipped", "--at", "2026-11-29T11:00:30Z")
+                                 (8, "merged", T.format(42, 0)), (9, "skipped", T.format(43, 0))):
+            self.mark(run, issue, event, at)
         return run
 
-    def test_now_json_has_every_field(self):
+    def test_17_now_json_has_every_field(self):
         run = self.scenario()
-        out = self.rl("now", "--json", "--at", "2026-11-29T11:02:05Z")
-        self.assertEqual(out.returncode, 0)
-        d = lambda phase, round_, job, since, seconds: {"phase": phase, "round": round_, "job": job,
-                                                        "since": since, "seconds": seconds}
-        self.assertEqual(json.loads(out.stdout), {
+        self.assertEqual(self.now("--at", "2026-11-29T11:02:05Z"), {
             "run": run, "kind": "auto-dev", "started": "2026-11-29T10:00:00Z", "elapsed": 3725,
             "merged": 2, "stopped": 1, "skipped": 1, "issue": 7,
-            "open": [d("build", 2, "rev", "2026-11-29T10:00:10Z", 3715),
-                     d("review", None, None, "2026-11-29T10:30:00Z", 1925),
-                     d("verify", None, "j", "2026-11-29T11:00:00Z", 125)],
-            "idle": 95, "ended": False, "may_have_stopped": False})
+            "open": [{"phase": "review", "issue": 7, "since": T.format(1, 30), "seconds": 3635, "detached": False},
+                     {"phase": "suite_full", "issue": 7, "since": T.format(1, 40), "seconds": 3625, "detached": True}],
+            "steps_unread": None, "idle": 125, "ended": False, "may_have_stopped": False})
+        self.assertIsNone(self.kept(run))
 
-    def test_now_prints_what_the_run_is_doing(self):
+    def test_17_now_prints_what_the_run_is_doing(self):
         run = self.scenario()
         out = self.rl("now", "--at", "2026-11-29T11:02:05Z")
-        self.assertEqual(out.returncode, 0)
-        lines = out.stdout.splitlines()
-        for want in (f"run {run} (auto-dev) started 2026-11-29T10:00:00Z, elapsed 1:02:05",
-                     "merged 2, stopped 1, skipped 1",
-                     "issue: 7",
-                     "step: build round 2 job rev since 2026-11-29T10:00:10Z (1:01:55)",
-                     "step: review since 2026-11-29T10:30:00Z (0:32:05)",
-                     "step: verify job j since 2026-11-29T11:00:00Z (0:02:05)",
-                     "last line 0:01:35 ago"):
-            self.assertIn(want, lines)
-        self.assertNotIn("run ended", out.stdout)
-        self.assertNotIn("may have stopped", out.stdout)
+        self.assertEqual((out.returncode, out.stdout.splitlines()), (0, [
+            f"run {run} (auto-dev) started 2026-11-29T10:00:00Z, elapsed 1:02:05",
+            "merged 2, stopped 1, skipped 1",
+            "issue: 7",
+            "step: review issue 7 since 2026-11-29T10:01:30Z (1:00:35)",
+            "step: suite_full issue 7 since 2026-11-29T10:01:40Z (1:00:25), end unknown",
+            "last sign of life 0:02:05 ago"]))
 
-    def test_a_run_with_no_issue_and_no_kind(self):
+    def test_17_a_detached_suite_is_listed_until_its_own_issues_next_step(self):
+        self.start(session=SESSION)
+        main = self.file()
+        main.bash(10, 11, f"cd /r/x-wt-7; {FULL} &").bash(20, 25, "cd /r/x-wt-8; git push")
+        self.assertEqual([s["issue"] for s in self.now("--at", T.format(1, 0))["open"]], [7])
+        self.assertEqual(self.now("--at", T.format(1, 0))["issue"], 8)
+        main.bash(30, 35, "cd /r/x-wt-7; git push")
+        self.assertEqual(self.now("--at", T.format(1, 0))["open"], [])
+
+    def test_a_step_still_open_is_listed_after_later_steps(self):
+        self.start(session=SESSION)
+        main = self.file()
+        main.background(10, None, f"cd /r/x-wt-7; {FULL}").bash(20, 25, "cd /r/x-wt-7; git push")
+        self.assertEqual([(s["phase"], s["detached"]) for s in self.now("--at", T.format(1, 0))["open"]],
+                         [("suite_full", False)])
+
+    def test_17_the_sessions_newest_line_is_the_sign_of_life(self):
+        self.start(session=SESSION)
+        main = self.file().say(1, "x")
+        main.use(3600, "ls")
+        self.assertEqual(self.now("--at", "2026-11-29T11:01:00Z")["may_have_stopped"], False)
+        self.assertEqual(self.now("--at", "2026-11-29T11:01:00Z")["idle"], 60)
+        self.assertEqual(self.now("--at", "2026-11-29T11:29:59Z")["may_have_stopped"], False)
+        self.assertEqual(self.now("--at", "2026-11-29T11:30:00Z")["may_have_stopped"], True)
+        self.assertEqual(self.now("--at", "2026-11-29T10:59:00Z")["idle"], 0)
+
+    def test_a_run_with_no_issue_no_kind_and_no_session(self):
         run = self.rl("start", "--at", T.format(0, 0)).stdout.strip()
-        data = json.loads(self.now("--at", T.format(0, 5)).stdout)
-        self.assertEqual((data["kind"], data["issue"], data["open"], data["elapsed"]), (None, None, [], 5))
-        self.assertIn(f"run {run} (unknown) started", self.rl("now", "--at", T.format(0, 5)).stdout)
-
-    def test_the_last_begin_with_an_issue_is_the_issue(self):
-        run = self.start()
-        self.rl("begin", "--run", run, "--phase", "build", "--issue", "3", "--at", T.format(0, 1))
-        self.rl("begin", "--run", run, "--phase", "build", "--issue", "4", "--at", T.format(0, 2))
-        self.rl("begin", "--run", run, "--phase", "build", "--at", T.format(0, 3))
-        self.rl("mark", "--run", run, "--issue", "9", "--event", "merged", "--at", T.format(0, 4))
-        self.assertEqual(json.loads(self.now("--at", T.format(0, 9)).stdout)["issue"], 4)
+        data = self.now("--at", T.format(0, 5))
+        self.assertEqual((data["kind"], data["issue"], data["open"], data["elapsed"], data["steps_unread"]),
+                         (None, None, [], 5, "no session recorded"))
+        out = self.rl("now", "--at", T.format(0, 5)).stdout
+        self.assertIn(f"run {run} (unknown) started", out)
+        self.assertIn("steps not read: no session recorded", out.splitlines())
 
     def test_quiet_for_30_minutes_to_the_second(self):
         self.start(T.format(0, 0))
         for at, stale in ((T.format(29, 59), False), (T.format(30, 0), True), (T.format(30, 59), True)):
-            self.assertEqual(json.loads(self.now("--at", at).stdout)["may_have_stopped"], stale, at)
+            self.assertEqual(self.now("--at", at)["may_have_stopped"], stale, at)
         out = self.rl("now", "--at", T.format(30, 0))
-        self.assertIn("no line for 30 min: it may have stopped", out.stdout.splitlines())
-        self.assertIn("no line for 45 min: it may have stopped", self.rl("now", "--at", T.format(45, 0)).stdout)
+        self.assertIn("no sign of life for 30 min: it may have stopped", out.stdout.splitlines())
+        self.assertIn("no sign of life for 45 min: it may have stopped",
+                      self.rl("now", "--at", T.format(45, 0)).stdout)
         self.assertEqual(self.rl("now", "--at", T.format(29, 59)).returncode, 0)
 
-    def test_an_ended_run_says_so_and_is_never_quiet(self):
-        run = self.start(T.format(0, 0))
-        self.rl("mark", "--run", run, "--issue", "1", "--event", "merged", "--at", T.format(1, 0))
+    def test_an_ended_run_says_so_is_never_quiet_and_reads_no_session_file(self):
+        run = self.start(T.format(0, 0), session=SESSION)
+        self.file().use(30, FULL)
+        self.mark(run, 1, "merged", T.format(1, 0))
         self.rl("close", "--run", run, "--at", T.format(2, 0))
         later = "2026-11-29T13:00:00Z"
-        data = json.loads(self.now("--at", later).stdout)
+        data = self.now("--at", later)
         self.assertEqual((data["ended"], data["may_have_stopped"], data["merged"], data["idle"]),
                          (True, False, 1, 10680))
+        self.assertEqual((data["open"], data["steps_unread"]), ([], None))
         out = self.rl("now", "--at", later)
         self.assertIn("run ended", out.stdout.splitlines())
         self.assertIn("merged 1, stopped 0, skipped 0", out.stdout.splitlines())
-        self.assertIn("last line 2:58:00 ago", out.stdout.splitlines())
+        self.assertIn("last sign of life 2:58:00 ago", out.stdout.splitlines())
         self.assertNotIn("may have stopped", out.stdout)
 
     def test_hms(self):
@@ -558,95 +591,121 @@ class TestNow(RunLogCase):
 
 
 class TestSummary(RunLogCase):
-    def span(self, run, phase, issue, begin_at, end_at, *extra):
-        span = self.rl("begin", "--run", run, "--phase", phase, *(("--issue", str(issue)) if issue else ()),
-                       "--at", begin_at, *extra).stdout.strip()
-        if end_at:
-            self.end(run, span, end_at)
-        return span
+    def whole(self):
+        """Two issues, overlapping steps, a silence, a step with no issue and one with no end."""
+        run = self.start(T.format(0, 0), session=SESSION)
+        main = self.file()
+        main.bash(100, 200, f"cd /r/x-wt-1; {FULL}")
+        self.file(agent="agent-r", meta={"name": "code-review", "finished": True}
+                  ).say(150, "review /r/x-wt-1").say(250, "done")
+        agent = self.file(agent="agent-b")
+        agent.bash(160, 220, f"cd /r/x-wt-1; {FULL}")
+        main.bash(400, 410, "cd /r/x-wt-1; git push")
+        self.mark(run, 1, "merged", T.format(7, 0))
+        main.bash(450, 460, "git push").bash(480, 500, "cd /r/x-wt-2; git push")
+        main.bash(2900, 2901, f"cd /r/x-wt-2; {FULL} &").raw("{broken")
+        self.mark(run, 2, "stopped", "2026-11-29T10:49:00Z")
+        self.close(run, "2026-11-29T10:50:00Z")
+        return run
 
-    def test_the_whole_summary(self):
-        run = self.start(T.format(0, 0))
-        self.span(run, "build", 1, T.format(0, 10), T.format(0, 20))
-        self.span(run, "review", 1, T.format(0, 20), T.format(0, 50))
-        self.rl("mark", "--run", run, "--issue", "1", "--event", "merged", "--at", T.format(0, 55))
-        self.span(run, "build", 2, T.format(1, 0), T.format(1, 25))
-        self.rl("mark", "--run", run, "--issue", "2", "--event", "stopped", "--at", T.format(1, 26))
-        self.span(run, "verify", 2, T.format(1, 30), None)
-        want = {"run": run, "wall": 90, "issues": {"1": {"build": 10, "review": 30}, "2": {"build": 25}},
-                "unfinished": [{"issue": 2, "phase": "verify"}], "gap_after_merge": {"1": 5},
-                "share": {"build": 38.9, "review": 33.3}, "repeat_suite_runs": 0}
+    def test_18_the_whole_summary(self):
+        run = self.whole()
+        want = {"run": run, "wall": 3000, "steps_unread": None,
+                "issues": {"1": {"suite_full": 120, "push": 10, "review": 100, "other": 150, "idle": 0},
+                           "2": {"suite_full": None, "push": 20, "other": 1, "idle": 2400}},
+                "no_issue": {"push": 10}, "full_suites": 3, "full_suites_per_merged_issue": 3.0,
+                "share": {"suite_full": 4.0, "push": 1.3, "review": 3.3}, "gap_after_merge": {"1": 60},
+                "transcripts": 3, "unread_lines": 1, "steps": 7, "without_end": 1}
         self.assertEqual(self.summary(), want)
         out = self.rl("summary")
-        self.assertEqual(out.returncode, 0)
-        lines = out.stdout.splitlines()
-        for text in (f"run {run}: 0:01:30 wall", "issue 1: build 10s, review 30s", "issue 2: build 25s",
-                     "unfinished: issue 2 verify", "gap after issue 1 merged: 5s",
-                     "share of run: build 38.9%, review 33.3%",
-                     "repeat suite runs on an unchanged commit: 0"):
-            self.assertTrue(any(text in x for x in lines), text)
+        self.assertEqual((out.returncode, out.stdout.splitlines()), (0, [
+            f"run {run}: 0:50:00 wall",
+            "  issue 1: suite_full 120s, push 10s, review 100s, other 150s, idle 0s",
+            "  issue 2: suite_full unknown, push 20s, other 1s, idle 2400s",
+            "  no issue: push 10s",
+            "  full suites: 3, per merged issue: 3.0",
+            "  share of run: suite_full 4.0%, push 1.3%, review 3.3%",
+            "  gap after issue 1 merged: 60s",
+            "  3 session files read, 1 lines not understood, 1 steps without an end"]))
+
+    def test_18_with_nothing_merged_the_suites_per_issue_are_not_a_number(self):
+        run = self.start(session=SESSION)
+        self.file().bash(10, 20, FULL)
+        self.mark(run, 1, "stopped", T.format(1, 0))
+        self.assertIsNone(self.summary()["full_suites_per_merged_issue"])
+        self.assertIn("  full suites: 1, per merged issue: n/a", self.rl("summary").stdout.splitlines())
+
+    def test_18_an_issue_marked_merged_twice_is_one(self):
+        run = self.start(session=SESSION)
+        self.file().bash(10, 20, FULL).bash(30, 40, FULL).bash(50, 60, FULL)
+        for issue in (1, 1, 2):
+            self.mark(run, issue, "merged", T.format(1, 0))
+        self.assertEqual(self.summary()["full_suites_per_merged_issue"], 1.5)
+        for issue in (3, 4, 5, 6, 7):
+            self.mark(run, issue, "merged", T.format(1, 0))
+        self.assertEqual(self.summary()["full_suites_per_merged_issue"], 0.4)
+
+    def test_an_issue_that_is_one_step_has_no_other_time(self):
+        self.start(session=SESSION)
+        self.file().bash(10, 20, "cd /r/x-wt-1; git push")
+        self.assertEqual(self.summary()["issues"], {"1": {"push": 10, "other": 0, "idle": 0}})
+
+    def test_a_step_that_starts_as_the_merge_is_marked_leaves_no_gap(self):
+        run = self.start(session=SESSION)
+        self.mark(run, 1, "merged", T.format(1, 0))
+        self.file().bash(60, 70, "cd /r/x-wt-2; git push")
+        self.assertEqual(self.summary()["gap_after_merge"], {"1": 0})
 
     def test_a_run_that_took_no_time_has_a_share_of_zero(self):
-        run = self.start(T.format(0, 0))
-        self.span(run, "build", 1, T.format(0, 0), T.format(0, 0))
-        self.assertEqual(self.summary(), {"run": run, "wall": 0, "issues": {"1": {"build": 0}},
-                                          "unfinished": [], "gap_after_merge": {},
-                                          "share": {"build": 0.0}, "repeat_suite_runs": 0})
-
-    def test_an_open_span_gets_no_seconds(self):
-        run = self.start(T.format(0, 0))
-        self.span(run, "build", 1, T.format(0, 10), T.format(0, 20))
-        self.span(run, "review", 1, T.format(0, 30), None)
-        self.span(run, "suite_full", 1, T.format(0, 40), T.format(0, 50))
+        run = self.start(T.format(0, 0), session=SESSION)
+        self.file().bash(0, 0, "git push")
+        self.close(run, T.format(0, 0))
         data = self.summary()
-        self.assertEqual(data["issues"], {"1": {"build": 10, "suite_full": 10}})
-        self.assertEqual(data["unfinished"], [{"issue": 1, "phase": "review"}])
+        self.assertEqual((data["wall"], data["share"]), (0, {"push": 0.0}))
 
-    def test_an_end_with_no_begin_is_ignored(self):
-        run = self.start(T.format(0, 0))
-        self.span(run, "build", 1, T.format(0, 10), T.format(0, 20))
-        self.end(run, "deadbe", T.format(0, 30))
-        span = self.span(run, "review", 1, T.format(0, 40), T.format(0, 50))
-        self.end(run, span, T.format(0, 55))
-        self.assertEqual(self.summary()["issues"], {"1": {"build": 10, "review": 10}})
+    def test_the_wall_time_of_a_run_nothing_closed_ends_at_its_last_sign(self):
+        run = self.start(session=SESSION)
+        self.file().bash(10, 40, FULL)
+        self.assertEqual(self.summary()["wall"], 40)
+        self.mark(run, 1, "merged", T.format(2, 0))
+        self.assertEqual(self.summary()["wall"], 120)
 
-    def test_repeat_suite_runs_are_per_issue_and_each_counts(self):
-        run = self.start(T.format(0, 0))
-        self.span(run, "suite_full", 1, T.format(1, 0), T.format(1, 30), "--sha", "aaa")
-        self.span(run, "suite_full", 2, T.format(2, 0), T.format(2, 30), "--sha", "aaa")
-        self.assertEqual(self.summary()["repeat_suite_runs"], 0)
-        self.span(run, "suite_full", 1, T.format(3, 0), T.format(3, 30), "--sha", "aaa")
-        self.assertEqual(self.summary()["repeat_suite_runs"], 1)
-        self.span(run, "suite_full", 1, T.format(4, 0), T.format(4, 30), "--sha", "aaa")
-        self.assertEqual(self.summary()["repeat_suite_runs"], 2)
-
-    def test_the_gap_belongs_to_a_merge_and_the_next_issues_begin(self):
-        run = self.start(T.format(0, 0))
-        self.span(run, "build", 1, T.format(4, 0), T.format(4, 30))
-        self.rl("mark", "--run", run, "--issue", "1", "--event", "merged", "--at", T.format(5, 0))
-        self.rl("mark", "--run", run, "--issue", "3", "--event", "stopped", "--at", T.format(5, 10))
-        self.span(run, "branch", 2, T.format(5, 40), T.format(5, 50))
+    def test_the_gap_runs_to_the_first_step_of_an_issue_not_yet_begun(self):
+        run = self.start(session=SESSION)
+        main = self.file()
+        main.bash(10, 20, "cd /r/x-wt-1; git push").bash(15, 20, "cd /r/x-wt-2; git push")
+        self.mark(run, 1, "merged", T.format(1, 0))
+        main.bash(70, 75, "cd /r/x-wt-1; git push").bash(80, 85, "cd /r/x-wt-2; git push").bash(85, 86, "git push")
+        self.assertEqual(self.summary()["gap_after_merge"], {})
+        main.bash(100, 101, "cd /r/x-wt-3; git push")
         self.assertEqual(self.summary()["gap_after_merge"], {"1": 40})
 
-    def test_a_begin_before_the_merge_is_not_after_it(self):
-        run = self.start(T.format(0, 0))
-        self.span(run, "build", 1, T.format(3, 0), T.format(3, 30))
-        span = self.span(run, "build", 2, T.format(4, 0), None)
-        self.rl("mark", "--run", run, "--issue", "1", "--event", "merged", "--at", T.format(5, 0))
-        self.end(run, span, T.format(5, 30))
-        self.assertEqual(self.summary()["gap_after_merge"], {})
+    def test_19_a_run_that_cannot_be_read_says_so_and_shows_no_zeros(self):
+        run = self.start(session=SESSION)
+        self.mark(run, 1, "merged", T.format(1, 0))
+        out = self.rl("summary")
+        self.assertEqual((out.returncode, out.stdout.splitlines()), (3, [
+            f"run {run}: 0:01:00 wall", "  steps not read: session files not found", "no timed steps"]))
+        out = self.rl("summary", "--json")
+        self.assertEqual((out.returncode, out.stderr.strip()), (3, "no timed steps"))
+        self.assertEqual(json.loads(out.stdout), [{"run": run, "wall": 60, "steps_unread": "session files not found"}])
+
+    def test_19_one_readable_run_is_enough(self):
+        self.start()
+        self.start(T.format(5, 0), session=SESSION)
+        self.file().bash(310, 320, FULL)
+        out = self.rl("summary", "--last", "2")
+        self.assertEqual(out.returncode, 0)
+        self.assertIn("  steps not read: no session recorded", out.stdout.splitlines())
+        self.assertNotIn("no timed steps", out.stdout)
 
     def test_last_and_run_choose_which_runs(self):
-        older = self.start(T.format(0, 0))
-        self.span(older, "build", 1, T.format(0, 10), T.format(0, 20))
-        newer = self.start(T.format(5, 0))
-        self.span(newer, "build", 1, T.format(5, 10), T.format(5, 30))
-        out = json.loads(self.rl("summary", "--json").stdout)
-        self.assertEqual([r["run"] for r in out], [newer])
-        out = json.loads(self.rl("summary", "--json", "--last", "2").stdout)
-        self.assertEqual([r["run"] for r in out], [older, newer])
-        out = json.loads(self.rl("summary", "--json", "--run", older).stdout)
-        self.assertEqual([r["run"] for r in out], [older])
+        older = self.start(T.format(0, 0), session=SESSION)
+        newer = self.start(T.format(5, 0), session=SESSION)
+        self.file().bash(10, 20, FULL).bash(310, 330, FULL)
+        for args, want in (((), [newer]), (("--last", "2"), [older, newer]), (("--run", older), [older])):
+            out = json.loads(self.rl("summary", "--json", *args).stdout)
+            self.assertEqual([r["run"] for r in out], want)
         text = self.rl("summary", "--last", "2").stdout
         self.assertLess(text.index(older), text.index(newer))
 

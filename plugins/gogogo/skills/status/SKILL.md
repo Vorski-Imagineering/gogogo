@@ -164,9 +164,11 @@ These rules apply, in order.
   `the board's ⋯ → Workflows` instead.
   No line when there are none.
 - **RUN** sits between the BOARD and REVERTED blocks: the run id, its kind and
-  how long it has run, the issue of its latest `begin`, each step still open
-  (phase, round, job, since when) and the time since its last line, from
-  `now`'s output as it printed it. It reads only.
+  how long it has run, the issue of the step that started last, each step still
+  open (phase, issue, since when, and `end unknown` for a detached one) and the
+  time since the session's last sign of life, from `now`'s output as it printed
+  it. When `steps_unread` is set, `steps not read: <reason>` stands in place of
+  the steps. It reads only.
 - **REVERTED** follows the RUN block (or the BOARD block when there is no RUN), one line per line `reverts` printed,
   as it printed it, against the base as last fetched. It is left out when
   `reverts` found none, and when the board was not read.
@@ -235,7 +237,7 @@ BOARD  <n> cards
 
 RUN
   <run id> (<kind>) · running <h>h<m>m · <merged> merged, <stopped> stopped, <skipped> skipped
-  now: #<n> <phase> (round <k>, <job>) since <HH:MMZ> · last line <m> min ago
+  now: <phase> #<n> since <HH:MMZ> · last sign of life <m> min ago
 
 REVERTED
   #<n>: shipped by <sha7>, reverted by <sha7> (<subject>)
