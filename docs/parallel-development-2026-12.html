@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Building in parallel</title>
+<meta name="claude:search" content="A research report, December 2026, on running several coding agents at once without the tests becoming the bottleneck. Covers measured suite times, a batch calculator, a timeline, a comparison of how five teams work, and what it means for gogogo. Dark blue page with charts.">
+<style>
+:root{color-scheme:dark;--bg:#0a2540;--deep:#071b30;--lift:#123555;--ink:#f4f8fc;--dim:#b5c8da;--sky:#8fd3ff;--pink:#ff7a9f;--blue:#338ced;--orange:#e76624;--line:#2b4d6e}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding:clamp(32px,5vw,68px) max(5vw,16px)}.band>*{max-width:1160px;margin-inline:auto}
+.deep{background:var(--deep)}.lift{background:var(--lift)}
+h1{font-weight:300;font-size:clamp(34px,5.4vw,58px);line-height:1.06;margin:0 auto 18px;text-wrap:balance}
+h2{font-weight:400;font-size:clamp(26px,3.4vw,38px);line-height:1.12;margin:0 auto 18px;text-wrap:balance}
+h3{font-size:19px;margin:26px 0 6px}
+p{max-width:70ch;margin:0 0 14px}.band>p,.band>ul,.band>ol{margin-inline:auto;max-width:1160px}.band>p,.band>ul>li,.band>ol>li{padding-right:max(0px,calc(100% - 74ch))}
+a{color:var(--sky)}a:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--pink);outline-offset:3px}
+.dim{color:var(--dim)}.small{font-size:14.5px;color:var(--dim)}
+nav{display:flex;gap:22px;overflow-x:auto;padding-bottom:6px;margin-top:22px!important}nav a{flex:none}
+.two{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(24px,5vw,64px);align-items:start}
+.bar{display:grid;grid-template-columns:128px minmax(0,1fr);gap:12px;align-items:center;margin:12px 0}
+.bar .t{display:flex;align-items:center;gap:10px}.bar i{display:block;height:30px;background:var(--blue);border-radius:0 4px 4px 0;flex:none}.bar b{white-space:nowrap;font-size:20px;font-weight:600}
+.calc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:clamp(20px,4vw,56px)}
+label{display:block;margin:0 0 20px}label output{float:right;font-weight:700}
+input[type=range]{width:100%;height:44px;accent-color:var(--sky);display:block}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:15px}
+#say{font-size:20px;line-height:1.4;margin-top:16px;min-height:4.2em}
+ol.time{list-style:none;padding:0;border-left:2px solid var(--line)}
+ol.time li{padding:0 0 20px 22px;position:relative}ol.time li::before{content:"";position:absolute;left:-7px;top:9px;width:12px;height:12px;border-radius:50%;background:var(--sky)}
+ol.time b{color:var(--sky);font-weight:600;margin-right:8px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15.5px;line-height:1.45}
+th,td{text-align:left;vertical-align:top;padding:12px 16px 12px 0;border-bottom:1px solid var(--line)}th{color:var(--dim);font-weight:500}
+.steps{display:grid;gap:2px;padding:0;list-style:none}
+.steps li{background:var(--bg);padding:16px 20px;display:grid;grid-template-columns:210px minmax(0,1fr);gap:18px}.steps li.here{outline:2px solid var(--pink);outline-offset:-2px}
+.steps em{font-style:normal;color:var(--pink);font-weight:700}
+.sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,4vw,56px)}
+@media(max-width:760px){.two,.calc,.sides{grid-template-columns:minmax(0,1fr)}.steps li{grid-template-columns:minmax(0,1fr);gap:4px}.bar{grid-template-columns:96px minmax(0,1fr)}.band>p,.band>ul>li,.band>ol>li{padding-right:0}
+.stack thead{display:none}.stack tr{display:block;padding:14px 0;border-bottom:1px solid var(--line)}.stack td{display:block;border:0;padding:3px 0}.stack td::before{content:attr(data-l) ": ";color:var(--dim)}.stack td:first-child{font-size:19px;font-weight:700}.stack td:first-child::before{content:""}}
+</style></head><body>
+
+<header class="band"><h1>Agents now write code faster than one machine can test it</h1>
+<div class="two"><div>
+<p>Running more coding agents at once is easy. Proving that all their changes work together is the hard part, and several teams that got this far say the limit moved from writing code to testing, merging or checking it.</p>
+<p><strong>For a small team on one machine, the best-supported answer is: build in parallel, test and merge through one lane, and batch when several changes are waiting.</strong></p>
+<p>This page explains why, who does what, where they disagree, and what it means for gogogo.</p>
+<p class="small">Written 22 December 2026. The field is moving monthly, so check the sources again before relying on a detail.</p></div>
+<div><h3 style="margin-top:0">Time for one full test suite, by how many others were running</h3><div id="suites"></div>
+<p class="small">Median minutes in one repo that uses gogogo, on an 8-core machine, 16 November to 22 December 2026: 557 full suites, read from session transcripts.</p></div></div>
+<nav aria-label="Sections"><a href="#problem">The problem</a><a href="#batch">Batching</a><a href="#time">How it developed</a><a href="#who">Who does what</a><a href="#split">Disagreements</a><a href="#levels">Levels</a><a href="#us">For gogogo</a><a href="#unsure">What is uncertain</a><a href="#src">Sources</a></nav></header>
+
+<section class="band deep" id="problem"><h2>The tests were competing for the same cores</h2>
+<p>A full suite can use the whole machine. Start four and each gets a quarter of it, so each takes about three times as long. Overall, four at once finish only a little sooner than four in a row, and nobody gets an early answer.</p>
+<p>Agents usually work in <em>worktrees</em>, separate copies of the files on one computer. Worktrees stop agents overwriting each other's files. They don't give anyone more processor, memory or database.</p>
+<div class="sides"><div><h3>What we measured</h3><ul><li>About two full suites ran for every merged change.</li><li>28% of full suites failed (155 of the 543 with a readable result). Some may be deliberate or repeat runs.</li><li>One test module was in 32 of the 133 failures we could read. It checks that a generated file is up to date.</li></ul></div>
+<div><h3>Why this is new</h3><p>A person makes a few changes a day and waits for the tests. An agent makes a change in under an hour, never gets tired of rerunning tests, and has siblings doing the same. A step that was merely slow becomes the thing everything queues behind.</p></div></div></section>
+
+<section class="band" id="batch"><h2>Batching pays, if you can find the culprit cheaply</h2>
+<p>A <em>batch</em> combines several finished changes and tests them once. If the suite passes, they all merge. If it fails, you have to find which change broke it, and how you do that decides whether batching was worth it.</p>
+<div class="calc"><div>
+<label for="p">Changes that fail the full suite <output id="po"></output><input id="p" type="range" min="1" max="40" value="28"></label>
+<label for="k">Changes in a batch <output id="ko"></output><input id="k" type="range" min="1" max="3" value="2"></label>
+<label for="m">Minutes for one full suite <output id="mo"></output><input id="m" type="range" min="2" max="30" value="8"></label></div>
+<div><h3 style="margin-top:0">Full suites per merged change</h3><div id="calc"></div><p id="say" aria-live="polite"></p></div></div>
+<p class="small">A simple model. It assumes changes fail independently and the batch is always full. “Read the failures” means the failing tests point to the culprit, the rest are retested once, and that passes: the best case. “Split in half” keeps halving a red batch, with no final combined run. Set failures to 28% and compare a batch of 4: splitting costs more than testing one at a time.</p>
+<p><strong>The catch is an empty queue.</strong> In a 900-change write-up from November, 60 of 99 batches held a single change. Batching only helps when changes are actually waiting.</p></section>
+
+<section class="band lift" id="time"><h2>How it developed</h2>
+<ol class="time">
+<li><b>2017</b>Google describes testing at a scale where every change can't be tested alone. It groups changes into “milestones”, cut about every 45 minutes at peak, and runs only affected tests. Of 5.5 million affected tests, <a href="https://web.eecs.umich.edu/~xwangsd/courses/w23/readings/googletest.pdf">only 63,000 ever failed</a>.</li>
+<li><b>2023</b>Researchers using Ericsson and Chrome data find that batches of four can cut test runs by <a href="https://arxiv.org/abs/2308.13129">up to 75%</a>.</li>
+<li><b>January 2026</b>Cursor runs hundreds of agents on one project. Shared locks fail: twenty agents slow to the <a href="https://cursor.com/blog/scaling-agents">throughput of two or three</a>. Splitting agents into planners and workers does better.</li>
+<li><b>February 2026</b>Four accounts in one month. <a href="https://www.anthropic.com/engineering/building-c-compiler">Anthropic</a>: 16 agents build a compiler. <a href="https://openai.com/index/harness-engineering/">OpenAI</a>: about 1,500 agent-written changes in five months. <a href="https://stripe.dev/blog/minions-stripes-one-shot-end-to-end-coding-agents-part-2">Stripe</a>: over 1,300 merged a week. <a href="https://cursor.com/blog/self-driving-codebases">Cursor</a>: peaks near 1,000 commits an hour.</li>
+<li><b>Summer 2026</b>The conversation turns from “how do I run many agents?” to “<a href="https://tianpan.co/blog/2026-07-02-the-merge-queue-is-the-new-bottleneck">the merge queue is the new bottleneck</a>”.</li>
+<li><b>October 2026</b>GitHub makes <a href="https://blog.github.com/changelog/2026-10-06-stacked-pull-requests-generally-available/">stacked pull requests</a> generally available: a chain of small, dependent changes that can land as one group.</li>
+<li><b>November 2026</b>A team on one 6-core machine publishes <a href="https://innomizetech.com/blog/merge-queue-for-ai-coding-agents">lessons from 900 changes in 16 days</a> through a home-made batch lane. It is the closest match to our situation.</li>
+<li><b>December 2026</b>Merging itself is handed to agents. GitHub's <a href="https://blog.github.com/changelog/2026-12-15-agent-merge-in-the-cloud-adds-review-fixes-and-easier-rollout-at-scale/">Agent Merge</a> fixes review comments and security alerts; Mergify lets agents <a href="https://docs.mergify.com/changelog/2026-12-16-queue-a-pull-request-through-the-api/">join a queue directly</a>.</li></ol></section>
+
+<section class="band" id="who"><h2>Five teams, five ways to combine the work</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Team</th><th>Scale</th><th>How changes are combined</th><th>How tests are kept affordable</th><th>What became the limit</th></tr></thead><tbody>
+<tr><td>Innomize</td><td>900+ changes in 16 days, one 6-core machine</td><td>One script batches up to 6, tests once, splits a red batch in half</td><td>One gate at a time, with a cap on test workers</td><td>Review and rework. The lane was about a tenth of total time (their estimate)</td></tr>
+<tr><td>Stripe</td><td>1,300+ changes a week, all reviewed by people</td><td>Ordinary pull requests</td><td>Quick checks first, then only relevant tests, and at most two rounds before a person takes over</td><td>Not stated</td></tr>
+<tr><td>OpenAI</td><td>About 1,500 changes in five months, 3 to 7 engineers</td><td>Few blocking gates; agents often merge their own work</td><td>Not described, except rerunning flaky tests</td><td>People's capacity to check the product</td></tr>
+<tr><td>Anthropic</td><td>16 agents, about 2,000 sessions, $20,000</td><td>Each agent pulls, merges and pushes; a small file claims each task</td><td>A fast mode that runs a random 1% or 10% of tests, different for each agent</td><td>One giant task that couldn't be divided</td></tr>
+<tr><td>Cursor</td><td>Several hundred agents at peak</td><td>All push to one branch; a later pass cleans up</td><td>Not described; a small, steady error rate is accepted</td><td>Shared machine resources, first memory, then disk</td></tr></tbody></table></div>
+<h3>Ideas that keep coming up</h3><ul>
+<li><strong>Cheap checks come first.</strong> The expensive suite is saved for changes likely to pass.</li>
+<li><strong>Retries have a limit.</strong> Left alone, an agent can spend hours running tests.</li>
+<li><strong>Work is divided before it starts.</strong> In one small benchmark, planning separate areas up front took clean merges from <a href="https://arxiv.org/abs/2610.07261">1 of 9 scenarios to 9 of 9</a>. It is a simulation by a single author.</li>
+<li><strong>Passing tests isn't the finish line.</strong> In another, 400 of 900 agent attempts passed the tests and <a href="https://arxiv.org/abs/2612.02506">only 172 were ready to merge</a>.</li></ul></section>
+
+<section class="band deep" id="split"><h2>Where the experts disagree</h2><div class="sides">
+<div><h3>Keep main always working</h3><p>Test each change, or batch, before it merges. This suits a product with real users, a small team and a moderate number of changes. Stripe and Innomize work this way, and so does gogogo.</p><p class="dim">Risk: the gate becomes the queue.</p></div>
+<div><h3>Let main be slightly broken</h3><p>Merge fast, fix quickly, and clean up before a release. Cursor removed its single “integrator” agent because hundreds of workers were waiting on one gate. OpenAI also merges with few gates.</p><p class="dim">Risk: OpenAI itself says this “would be irresponsible in a low-throughput environment”.</p></div></div>
+<p style="margin-top:20px">So Cursor's warning about a single gate is real, but it comes from hundreds of agents. With three to five, one lane should keep up. If the lane is ever busy all the time, that is the moment to revisit it.</p>
+<h3>Do changes that pass alone break together?</h3><p>Less often than you might fear, in the one study we found. Across 834 runs on real pairs of Django changes, <a href="https://arxiv.org/abs/2609.25396">one showed interference</a>. In tasks built to clash, 97% did. That suggests keeping changes to the same area apart and batching the rest.</p></section>
+
+<section class="band lift" id="levels"><h2>Five levels, and where gogogo is</h2><p class="dim">This ladder is our own way of organising what we read, not an industry standard.</p>
+<ol class="steps">
+<li><strong>1. One at a time</strong><span>One agent takes one issue from start to merge.</span></li>
+<li class="here"><strong>2. Many sessions, no coordination</strong><span><em>gogogo today.</em> An unattended run takes one issue at a time, and people start several sessions by hand. Each runs its own full suite, whenever it likes.</span></li>
+<li><strong>3. One test lane</strong><span>Focused tests run freely. Full suites queue, and each gets the whole machine.</span></li>
+<li><strong>4. Parallel builders, batched landing</strong><span>About three agents build. One lander combines what is ready, tests once, and merges each change separately. Innomize is here.</span></li>
+<li><strong>5. Affected tests and elastic machines</strong><span>Only the tests a change can affect are run, on a large pool of machines. Google and Stripe work this way.</span></li></ol></section>
+
+<section class="band" id="us"><h2>What this means for gogogo</h2>
+<p>Go to level 3 now and level 4 next. Level 5 isn't worth its cost until the lane is full.</p>
+<ol>
+<li><strong>Queue full suites.</strong> The largest gain for the least work. A first version is written for one repo that uses gogogo, but not merged.</li>
+<li><strong>Catch cheap failures early.</strong> Give each repo a short list of guard tests that run before a change may join the lane. In our data, 38 of 133 failures were only in tests that scan the whole code base for a rule.</li>
+<li><strong>Build the lander.</strong> Take whatever is ready, oldest first, up to about four. Don't wait to fill a batch. On a red batch, rerun the failing tests on each change before splitting anything.</li>
+<li><strong>Then add builders,</strong> about three, on issues that touch different areas.</li>
+<li><strong>Speed up the suite itself.</strong> In a sample of 388 tests, three classes took 19% of the time, and preparing data before each test took 24%.</li>
+<li><strong>Fix the run log.</strong> Most runs recorded almost no step times, because logging depends on the agent remembering to do it. Without it we can't show that any of this helped.</li></ol>
+<h3>Traps others already hit</h3><ul>
+<li>Agents ran the full suite before joining the lane, so the lane then repeated it on a busy machine (Innomize).</li>
+<li>A test with a time limit passed on an idle machine and failed on a busy one (Innomize).</li>
+<li>Stopping the lane didn't stop the check it had started, which then merged two changes (Innomize).</li>
+<li>An automatic retry can hide a real failure. Keep retries narrow and log them (Innomize).</li></ul>
+<h3>Tools we looked at</h3><div class="scroll"><table class="stack"><thead><tr><th>Tool</th><th>What it offers</th><th>Why not adopt it now</th></tr></thead><tbody>
+<tr><td>GitHub merge queue</td><td>Built in, tests each change on top of those ahead of it</td><td>Private repos need <a href="https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-a-pull-request-with-a-merge-queue">Enterprise Cloud</a>, and it runs one build per change</td></tr>
+<tr><td><a href="https://github.com/gastownhall/gastown">Gas Town</a></td><td>Many agents, with a lane that batches and finds culprits</td><td>Brings its own issue tracker; its <a href="https://github.com/gastownhall/gastown/blob/main/docs/design/architecture.md">design document</a> lists the batching as unfinished</td></tr>
+<tr><td><a href="https://github.com/Breadstick-Crumbs/fanout">fanout</a></td><td>Merges every branch on a scratch copy and tests once, which is the idea we want</td><td>Very small project (6 stars); worth reading, not depending on</td></tr>
+<tr><td>Mergify, Trunk</td><td>Mature hosted batching</td><td>Built around tests run by a hosted service; ours run on our own machine</td></tr>
+<tr><td><a href="https://code.claude.com/docs/en/agents">Claude Code's own options</a></td><td>Background sessions, agent teams, scripted workflows, cloud projects</td><td>Useful for the builders. None of the pages we read describes a merge lane</td></tr></tbody></table></div></section>
+
+<section class="band deep" id="unsure"><h2>What is uncertain</h2><ul>
+<li><strong>The company accounts are self-reported.</strong> Each describes its own success, and most give no failure rate. OpenAI warns that its results shouldn't be assumed to generalise.</li>
+<li><strong>The closest match is one team, one repo and 16 days.</strong></li>
+<li><strong>Nobody has good data on the ideal number of agents.</strong> “Three to five” is common advice; Anthropic gives it <a href="https://code.claude.com/docs/en/agent-teams">for agent teams</a>.</li>
+<li><strong>Our own numbers come from one repo.</strong> The slower suites may also have used fewer workers each, which would exaggerate the effect of overlap. The 388-test sample was timed on a busy machine.</li>
+<li><strong>Speed may move the problem, not remove it.</strong> <a href="https://dora.dev/insights/balancing-ai-tensions/">DORA</a> links more AI use to both more delivery and more instability, and finds the time saved is often spent on checking. Innomize and OpenAI both ended up waiting on review or people.</li></ul></section>
+
+<section class="band" id="src"><h2>Sources</h2><p class="dim">All read on 22 December 2026. For the arXiv papers, we read the abstracts only.</p>
+<h3>First-hand accounts</h3><ul>
+<li><a href="https://innomizetech.com/blog/merge-queue-for-ai-coding-agents">Innomize, Merge queue for AI coding agents: lessons from 900 PRs</a>, 20 November 2026</li>
+<li><a href="https://stripe.dev/blog/minions-stripes-one-shot-end-to-end-coding-agents-part-2">Stripe, Minions, part 2</a>, 19 February 2026</li>
+<li><a href="https://openai.com/index/harness-engineering/">OpenAI, Harness engineering</a>, 11 February 2026</li>
+<li><a href="https://www.anthropic.com/engineering/building-c-compiler">Anthropic, Building a C compiler with a team of parallel Claudes</a>, 5 February 2026</li>
+<li><a href="https://cursor.com/blog/scaling-agents">Cursor, Scaling long-running autonomous coding</a>, 14 January 2026, and <a href="https://cursor.com/blog/self-driving-codebases">Towards self-driving codebases</a>, 5 February 2026</li></ul>
+<h3>Research</h3><ul>
+<li><a href="https://web.eecs.umich.edu/~xwangsd/courses/w23/readings/googletest.pdf">Google, Taming Google-scale continuous testing</a>, 2017 (selected passages)</li>
+<li><a href="https://arxiv.org/abs/2308.13129">Accelerating continuous integration with parallel batch testing</a>, 2023</li>
+<li><a href="https://arxiv.org/abs/2609.25396">Passes alone, fails together</a>, 2026</li>
+<li><a href="https://arxiv.org/abs/2610.07261">Verifying coordination in parallel coding agents</a>, 2026</li>
+<li><a href="https://arxiv.org/abs/2612.02506">MergeReady-Bench</a>, 2026</li>
+<li><a href="https://dora.dev/insights/balancing-ai-tensions/">DORA, Balancing AI tensions</a>, 10 March 2026</li></ul>
+<h3>Products and commentary</h3><ul>
+<li>GitHub: <a href="https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue">managing a merge queue</a>, <a href="https://blog.github.com/changelog/2026-10-06-stacked-pull-requests-generally-available/">stacked pull requests</a>, <a href="https://blog.github.com/changelog/2026-12-15-agent-merge-in-the-cloud-adds-review-fixes-and-easier-rollout-at-scale/">Agent Merge</a></li>
+<li>Batch sizes: <a href="https://mergify.com/learn/merge-queue/batching">Mergify</a> suggests 2 to 3 changes when over 5% fail; <a href="https://docs.trunk.io/merge-queue/optimizations/batching">Trunk</a> starts at 4</li>
+<li>Claude Code: <a href="https://code.claude.com/docs/en/agents">running agents in parallel</a>, <a href="https://code.claude.com/docs/en/worktrees">worktrees</a></li>
+<li><a href="https://tianpan.co/blog/2026-07-02-the-merge-queue-is-the-new-bottleneck">Tian Pan, The merge queue is the new bottleneck</a>, 2 July 2026 (the free part)</li></ul></section>
+
+<script>{
+const $=i=>document.getElementById(i),row=(l,v,max,t,c)=>`<div class="bar" title="${l}: ${t}"><span>${l}</span><div class="t"><i style="width:${v/max*66}%;background:${c||'var(--blue)'}"></i><b>${t}</b></div></div>`;
+$('suites').innerHTML=[['None',7.9],['One other',16.4],['Two others',21.1],['Three others',24.5]].map(([l,v])=>row(l,v,24.5,v+' min')).join('');
+const draw=()=>{
+ const p=$('p').value/100,k=2**$('k').value,m=+$('m').value,q=s=>1-(1-p)**s,ok=k*(1-p);
+ $('po').textContent=$('p').value+'%';$('ko').textContent=k;$('mo').textContent=m;
+ let h=1;for(let j=1;2**j<=k;j++)h+=2**j*q(k/2**(j-1));
+ const alone=1/(1-p),named=(1+q(k))/ok,half=h/ok,max=Math.max(alone,named,half);
+ $('calc').innerHTML=row('One at a time',alone,max,alone.toFixed(2))+row('Batch, read the failures',named,max,named.toFixed(2),'var(--orange)')+row('Batch, split in half',half,max,half.toFixed(2),'var(--orange)');
+ $('say').textContent=`${Math.round(q(k)*100)}% of batches fail. Reading the failures needs about ${(named*m).toFixed(1)} minutes of testing per merged change, against ${(alone*m).toFixed(1)} one at a time. Splitting in half ${half>alone?'costs more than not batching at all':'takes about '+(half*m).toFixed(1)}.`;
+};
+['p','k','m'].forEach(i=>$(i).addEventListener('input',draw));draw();
+document.querySelectorAll('.stack').forEach(t=>{const n=[...t.rows[0].cells].map(c=>c.textContent);t.querySelectorAll('tbody tr').forEach(r=>[...r.cells].forEach((c,i)=>c.dataset.l=n[i]))});
+}</script></body></html>
