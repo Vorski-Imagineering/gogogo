@@ -260,6 +260,16 @@ class TestWindows(RunLogCase):
         self.assertEqual(self.steps(second), [stamp(310)])
         self.assertEqual(self.steps(third), [stamp(610)])
 
+    def test_16_a_run_closed_twice_ends_at_its_last_close(self):
+        run = self.start(session=SESSION)
+        self.close(run, T.format(1, 0), session=SESSION)
+        self.mark(run, 1, "merged", T.format(3, 0), session=SESSION)
+        self.assertFalse(self.now("--at", T.format(4, 0))["ended"])
+        self.file().bash(10, 20, FULL).bash(120, 130, "git push")
+        self.close(run, T.format(5, 0), session=SESSION)
+        self.assertEqual(self.steps(run), [stamp(10), stamp(120)])
+        self.assertEqual(self.summary()["wall"], 300)
+
     def test_16_another_sessions_start_does_not_end_a_run(self):
         first = self.start(session=SESSION)
         self.start(T.format(5, 0), session=OTHER)

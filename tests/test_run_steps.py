@@ -174,7 +174,6 @@ class TestCommands(StepsCase):
                               ("python3 manage.py test", "suite_full"),
                               ("python3 manage.py test --keepdb --parallel auto > log 2>&1", "suite_full"),
                               ("python3 manage.py test \\\n  --noinput", "suite_full"),
-                              ("python3 manage.py test  # everything", "suite_full"),
                               ("python3 -m unittest discover -s tests", "suite_full"),
                               ("python3 manage.py test core.tests", "suite_focused"),
                               ("python3 -m unittest tests.test_x", "suite_focused"),
@@ -199,6 +198,20 @@ class TestCommands(StepsCase):
         lanes = {"lanes": [{"run": "make check", "focused": "pytest <module>"}]}
         self.assertEqual(self.phase("make check", lanes), "suite_full")
         self.assertIsNone(self.phase("ls", lanes))
+
+    def test_3_a_lane_of_several_commands_is_its_last_one(self):
+        lanes = {"lanes": [{"run": "cd web && npm run typecheck && npm test | tee log", "focused": "node --test <file>"}]}
+        for command, want in (("cd web && npm run typecheck && npm test", "suite_full"), ("npm test", "suite_full"),
+                              ("npm test one", "suite_focused"), ("npm run typecheck", None)):
+            self.assertEqual(self.phase(command, lanes), want, command)
+
+    def test_4_a_comment_is_no_command_and_detaches_nothing(self):
+        for command in (f"# earlier ({FULL}) passed\nls", f"ls  # then; {FULL}", "# wait (gh pr checks 12)\nsleep 5"):
+            self.assertIsNone(self.phase(command), command)
+        for command in (f"{FULL}  # everything", f"grep '# x' f; {FULL}", f'grep "a\\" # x" f; {FULL}', f"echo a#b; {FULL}", f"# it's\n{FULL}"):
+            self.assertEqual(self.phase(command), "suite_full", command)
+        self.file().bash(10, 20, f"# build & test\n{FULL}")
+        self.assertEqual(self.steps(), [("suite_full", None, 10, 10)])
 
     def test_4_naming_a_command_is_not_running_it(self):
         for command in ('grep "manage.py test" log', "grep 'python3 manage.py test' log",
