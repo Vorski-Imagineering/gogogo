@@ -203,7 +203,8 @@ class TestCommands(StepsCase):
         for command in (f"# earlier ({FULL}) passed\nls", "sleep 5\n  # wait (gh pr checks 12)"):
             self.assertIsNone(self.phase(command), command)
         for command in (f"{FULL}  # everything", f"bash -c '{FULL}  # everything'", f"# it's\n{FULL}",
-                        f"echo a#b; {FULL}", f'echo "$(grep -c "^ # " notes)"; {FULL}'):
+                        f"echo a#b; {FULL}", f'git commit -m "x\n\n#390"; {FULL}',
+                        f'echo "$(grep -c "^ # " notes)"; {FULL}'):
             self.assertEqual(self.phase(command), "suite_full", command)
         self.file().bash(10, 20, f"# build & test\n{FULL}")
         self.assertEqual(self.steps(), [("suite_full", None, 10, 10)])

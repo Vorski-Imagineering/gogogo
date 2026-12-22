@@ -41,7 +41,7 @@ DETACHED = re.compile(rf"{AMPERSAND}|(?<![\w./-])(?:nohup|setsid)(?![\w./-])")
 LEADING = re.compile(r"(?:[A-Za-z_]\w*=\S*|nohup|env|exec|setsid(?:\s+-\S+)*|time(?:\s+-p)?"
                      r"|nice(?:\s+(?:-n\s*-?\d+|-\d+|--adjustment=-?\d+))?|(?:sh|bash)\s+-\w*c"
                      r"|timeout(?:\s+(?:-[ks]\s+\S+|-\S+))*\s+\d[\d.]*[smhd]?)(?:\s+|$)")
-COMMENT_LINE = re.compile(r"(?m)^[ \t]*#.*$")
+COMMENT_LINE = re.compile(r"""(?m)^[ \t]*#[^'"\n]*$""")  # one with a quote may end a quoted text
 COMMENT = re.compile(r"(?:^|\s)#.*")
 REDIRECTION = re.compile(r"(?:(?<!\S)\d+|&)?(?:>>?|<)&?\s*\S*")
 
