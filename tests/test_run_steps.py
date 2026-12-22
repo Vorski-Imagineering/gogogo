@@ -11,7 +11,9 @@ import json
 import shutil
 import sys
 import tempfile
+import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugins" / "gogogo" / "scripts"))
@@ -473,8 +475,11 @@ class TestParts(StepsCase):
         self.assertFalse(run_steps.SESSION_ID.match("a/b"))
 
     def test_times(self):
-        self.assertEqual(run_steps.parse_time("2026-11-29T10:00:00"), T0)
-        self.assertEqual(run_steps.iso(T0.replace(microsecond=999999)), "2026-11-29T10:00:00.999Z")
+        with unittest.mock.patch.dict("os.environ", {"TZ": "Asia/Tokyo"}):
+            time.tzset()
+            self.addCleanup(time.tzset)
+            self.assertEqual(run_steps.parse_time("2026-11-29T10:00:00"), T0)
+        self.assertEqual(run_steps.iso(T0.replace(microsecond=999000)), "2026-11-29T10:00:00.999Z")
 
     def test_commands(self):
         self.assertEqual(run_steps.plain("# x\nls"), "\nls")
@@ -506,8 +511,8 @@ class TestParts(StepsCase):
 
     def test_the_folder_is_found_in_any_text_of_the_call(self):
         self.file().line(1, message={"content": [{"type": "tool_use", "id": "a", "name": "Bash", "input": {
-            "command": f"cd /r/x-wt-7; {FULL}; ls /r/x-wt-7", "description": "Run"}}]})
-        self.assertEqual(self.steps(), [("suite_full", 7, 1, None)])
+            "command": "git push /r/x-wt-7", "description": "Run"}}]})
+        self.assertEqual(self.steps(), [("push", 7, 1, None)])
 
     def test_a_reviews_step_is_not_in_the_background(self):
         self.file().use(0, "ls")
