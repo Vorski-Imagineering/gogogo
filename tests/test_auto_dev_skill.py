@@ -502,6 +502,22 @@ class RunLog(unittest.TestCase):
         self.assertTrue((SKILL.parents[2] / "references" / "run-log.md").is_file())
 
 
+class SeveralBuilders(unittest.TestCase):
+    """gogogo#393: several builders and landing in batches live in one reference, named once."""
+
+    def test_the_skill_names_the_reference_once_with_its_setting(self):
+        text = SKILL.read_text(encoding="utf-8")
+        self.assertEqual(text.count("references/parallel.md"), 1)
+        line = next(line for line in text.splitlines() if "references/parallel.md" in line)
+        self.assertIn("auto_dev.builders", line)
+
+    def test_the_reference_runs_every_landing_command(self):
+        text = (SKILL.parent / "references" / "parallel.md").read_text(encoding="utf-8")
+        self.assertTrue((SKILL.parents[2] / "scripts" / "landing.py").is_file())
+        for command in ("combine", "check", "verify", "clean"):
+            self.assertRegex(text, rf'landing\.py"? {command}\b')
+
+
 class InProgressBlock(unittest.TestCase):
     """gogogo#349: the close report lists in-progress cards whose code has merged, and only proposes."""
 
