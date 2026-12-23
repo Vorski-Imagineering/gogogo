@@ -22,6 +22,7 @@ PHASES = ["suite_full", "suite_focused", "merge", "gates", "ci", "push", "spec_c
           "card_move", "review"]
 NO_SESSION = "no session recorded"
 NOT_FOUND = "session files not found"
+NO_STEPS_YET = "no steps yet"
 IDLE_SECONDS = 30 * 60
 UNFINISHED_SECONDS = 10 * 60
 SESSION_ID = re.compile(r"^[\w-]+$")
@@ -43,6 +44,8 @@ LEADING = re.compile(r"(?:[A-Za-z_]\w*=\S*|nohup|env|exec|setsid(?:\s+-\S+)*|tim
                      r"|timeout(?:\s+(?:-[ks]\s+\S+|-\S+))*\s+\d[\d.]*[smhd]?)(?:\s+|$)")
 COMMENT_LINE = re.compile(r"""(?m)^[ \t]*#[^'"\n]*$""")  # one with a quote may end a quoted text
 COMMENT = re.compile(r"(?:^|\s)#.*")
+MESSAGE = re.compile(r"""(?<!\S)(-a?m|--message|--title|--body)[ \t=]*("(?:[^"\\]|\\.)*"|'[^']*')""", re.S)
+PLACEHOLDER = re.compile(r"\S*<(?!\s)[^<>\n]*(?<!\s)>\S*")
 REDIRECTION = re.compile(r"(?:(?<!\S)\d+|&)?(?:>>?|<)&?\s*\S*")
 
 
@@ -87,8 +90,12 @@ def strip_leading(text):
 
 
 def plain(command):
-    """The command without heredoc bodies, line continuations, comment lines and quote characters."""
+    """The command without heredoc bodies, line continuations, comment lines and quote characters.
+
+    A quoted message becomes one word, so nothing in it splits or detaches the command.
+    """
     text = HEREDOC.sub(lambda m: m[3], command.replace("\\\n", " "))
+    text = MESSAGE.sub(lambda m: f"{m[1]} " + re.sub(r"\W+", "_", m[2][1:-1]), text)
     return re.sub(r"['\"]", "", COMMENT_LINE.sub("", text))
 
 
@@ -104,6 +111,27 @@ def setting_words(text):
     return strip_leading(re.sub(r"['\"]", "", text)).split() if isinstance(text, str) else []
 
 
+def core(words):
+    """The words that say what a command is: no options, numbers or `auto`."""
+    return [w for w in words if not (w.startswith("-") or w.isdigit() or w == "auto")]
+
+
+def lane_parts(setting):
+    """The core words of each command a lane's `run` or `focused` is made of.
+
+    A command of one word keeps its `--test`: `node` alone would match every script.
+    """
+    text = plain(PLACEHOLDER.sub("", setting)) if isinstance(setting, str) else ""
+    parts = [(s, core(s)) for s in segments(text) if s[0] != "cd"]
+    return [words + ["--test"] if len(words) == 1 and "--test" in s else words for s, words in parts if words]
+
+
+def matches(part, words):
+    """Whether the `words` start as the part does and hold all its words in order."""
+    rest = iter(words)
+    return part[:1] == words[:1] and all(word in rest for word in part)
+
+
 def script(words):
     """The words from the script a command runs, by file name, whatever runs it and wherever it is."""
     if len(words) > 1 and words[0] in ("python3", "sh", "bash"):
@@ -115,35 +143,27 @@ class Rules:
     """The repo's own commands, from its profile."""
 
     def __init__(self, settings):
-        self.lanes = []
-        for lane in settings.get("lanes") or []:
-            run, focused = setting_words(lane.get("run")), setting_words(lane.get("focused"))
-            shared = 0
-            while shared < min(len(run), len(focused)) and run[shared] == focused[shared]:
-                shared += 1
-            if run:
-                self.lanes.append((run[:shared] or run, set(run)))
+        self.lanes = [(lane_parts(lane.get("run")), lane_parts(lane.get("focused")))
+                      for lane in settings.get("lanes") or []]
         always = (settings.get("gates") or {}).get("always") or []
         self.gates = [words for words in map(setting_words, always) if words]
         self.merge = script(setting_words((settings.get("integration") or {}).get("command")))[0]
         tool = (settings.get("tracker") or {}).get("tool")
         self.trackers = {"tracker.py"} | ({script(setting_words(tool))[0]} if tool != "shared" else set())
 
-    def suite(self, words):
-        for prefix, run in self.lanes:
-            if words[:len(prefix)] == prefix:
-                rest = [w for w in words[len(prefix):]
-                        if not (w.startswith("-") or w.isdigit() or w == "auto" or w in run)]
-                return "suite_focused" if rest else "suite_full"
-        return None
+    def suite(self, commands):
+        """`suite_full` when the call runs every part of a lane's `run` whole, else whether it runs any part."""
+        for run, _ in self.lanes:
+            if run and all(any(matches(part, c) and set(core(c)) <= set(part) for c in commands) for part in run):
+                return "suite_full"
+        parts = [part for lane in self.lanes for own in lane for part in own]
+        return "suite_focused" if any(matches(part, c) for part in parts for c in commands) else None
 
     def phase(self, text):
         """The phase of a command already made `plain`; None when it is no step."""
         parts = list(segments(text))
-        suites = {self.suite(words) for words in parts}
-        for name in ("suite_full", "suite_focused"):
-            if name in suites:
-                return name
+        if suite := self.suite(parts):
+            return suite
         scripts = [script(words) for words in parts]
         names = {words[0] for words in scripts}
         starts = [words[:3] for words in parts]
@@ -196,7 +216,8 @@ class Reader:
         self.calls = {}       # tool call id -> its issue, and its step when it is one
         self.notified = {}    # tool call id -> when a background command's end was told
         self.steps, self.seen = [], {}
-        self.versions, self.unread, self.lines, self.found = set(), 0, 0, False
+        self.versions, self.unread, self.lines = set(), 0, 0
+        self.timed, self.found = False, False  # a tool call with a time, and one in the window
         self.last_seen = None
 
     def inside(self, when):
@@ -263,7 +284,7 @@ class Reader:
                                "start": first_time, "end": None if running else last_time, "background": False})
 
     def call(self, block, when, issue):
-        self.found = self.found or self.inside(when)
+        self.timed, self.found = True, self.found or self.inside(when)
         call = block.get("id")
         # A forked subagent's file repeats its parent's lines: the first copy is the call.
         if not isinstance(call, str) or call in self.calls:
@@ -352,7 +373,9 @@ def read_steps(sessions, since, until, profile_settings, config_dir, now):
         steps, issues = reader.finish()
         versions = sorted(reader.versions)
         reason = None
-        if not reader.found:
+        if not reader.found and reader.timed:
+            reason = NO_STEPS_YET
+        elif not reader.found:
             reason = (f"session files not understood (Claude Code {', '.join(versions) or 'version unknown'})"
                       if reader.lines else NOT_FOUND)
         return outcome(reason, transcripts=len(files), unread_lines=reader.unread, versions=versions,
