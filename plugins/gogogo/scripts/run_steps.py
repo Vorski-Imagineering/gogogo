@@ -90,8 +90,8 @@ def strip_leading(text):
 
 
 def plain(command):
-    """The command without heredoc bodies, quoted messages, line continuations, comment lines and quote characters."""
-    text = MESSAGE.sub("", HEREDOC.sub(lambda m: m[3], command.replace("\\\n", " ")))
+    """The command without heredoc bodies, the text of quoted messages, line continuations, comment lines and quote characters."""
+    text = MESSAGE.sub(" message", HEREDOC.sub(lambda m: m[3], command.replace("\\\n", " ")))
     return re.sub(r"['\"]", "", COMMENT_LINE.sub("", text))
 
 
@@ -112,14 +112,14 @@ def core(words):
     return [w for w in words if not (w.startswith("-") or w.isdigit() or w == "auto")]
 
 
-def lane_parts(setting):
-    """The core words of each command a lane's `run` or `focused` is made of."""
+def lane_parts(setting, alone=core):
+    """The core words of each command a lane's `run` or `focused` is made of; `alone` reads a one-word command."""
     text = PLACEHOLDER.sub("", plain(setting)) if isinstance(setting, str) else ""
-    return [words for words in (core(s) for s in segments(text) if s[0] != "cd") if words]
+    return [core(s) if len(core(s)) > 1 else alone(s) for s in segments(text) if s[0] != "cd" and core(s)]
 
 
 def matches(part, words):
-    """Whether the core `words` start as the part does and hold all its words in order."""
+    """Whether the `words` start as the part does and hold all its words in order."""
     rest = iter(words)
     return part[:1] == words[:1] and all(word in rest for word in part)
 
@@ -135,7 +135,8 @@ class Rules:
     """The repo's own commands, from its profile."""
 
     def __init__(self, settings):
-        self.lanes = [(lane_parts(lane.get("run")), lane_parts(lane.get("focused")))
+        # `node --test <file>` keeps its option: `node` alone would match every script.
+        self.lanes = [(lane_parts(lane.get("run")), lane_parts(lane.get("focused"), alone=list))
                       for lane in settings.get("lanes") or []]
         always = (settings.get("gates") or {}).get("always") or []
         self.gates = [words for words in map(setting_words, always) if words]
@@ -145,9 +146,8 @@ class Rules:
 
     def suite(self, commands):
         """`suite_full` when the call runs every part of a lane's `run` whole, else whether it runs any part."""
-        commands = [core(words) for words in commands]
         for run, _ in self.lanes:
-            if run and all(any(matches(part, c) and set(c) <= set(part) for c in commands) for part in run):
+            if run and all(any(matches(part, c) and set(core(c)) <= set(part) for c in commands) for part in run):
                 return "suite_full"
         parts = [part for lane in self.lanes for own in lane for part in own]
         return "suite_focused" if any(matches(part, c) for part in parts for c in commands) else None

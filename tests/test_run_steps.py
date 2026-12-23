@@ -232,6 +232,8 @@ class TestCommands(StepsCase):
             "npm run typecheck": "suite_focused",
             "npm run typecheck && npm test one": "suite_focused",
             "node --test src/a.test.ts": "suite_focused",
+            "node scripts/seed.js": None,
+            "node scripts/bump.js && git push": "push",
             "npm install": None,
             "npm run build": None,
             "npm typecheck run": None})
@@ -243,6 +245,12 @@ class TestCommands(StepsCase):
             "pnpm test src/a.test.ts": "suite_focused",
             "pnpm install": None,
             "npm test": None})
+
+    def test_12_a_quoted_marker_after_m_still_makes_a_run_focused(self):
+        self.forms([{"run": "pytest", "focused": "pytest <module>"}], {
+            "pytest": "suite_full",
+            "pytest a.py": "suite_focused",
+            "pytest -m 'not slow'": "suite_focused"})
 
     def test_12_a_change_of_folder_in_a_lane_is_no_part_of_it(self):
         self.forms([{"run": "cd functions && npm test"}], {
