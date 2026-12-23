@@ -62,11 +62,10 @@ def run(*args, cwd=None):
 
 
 def git(*args, cwd=None):
-    """The command's output, or Refused with git's last line."""
+    """The command's output, or Refused with what git said, on one line."""
     out = run(*args, cwd=cwd)
     if out.returncode != 0:
-        lines = (out.stderr.strip() or out.stdout.strip()).splitlines()
-        raise Refused(f"git {args[0]}: {lines[-1] if lines else f'exited {out.returncode}'}")
+        raise Refused(f"git {args[0]}: {' '.join(out.stderr.split()) or f'exited {out.returncode}'}")
     return out.stdout.strip()
 
 
@@ -100,7 +99,7 @@ def write_state(state):
     path = state_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     fresh = path.with_suffix(".tmp")
-    fresh.write_text(json.dumps(state, indent=1) + "\n", encoding="utf-8")
+    fresh.write_text(json.dumps(state) + "\n", encoding="utf-8")
     os.replace(fresh, path)
 
 

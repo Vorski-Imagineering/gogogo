@@ -147,6 +147,15 @@ class Landing(unittest.TestCase):
         self.assertEqual(self.combine(A).returncode, 0)
         self.assertEqual((self.tmp / "hooks.log").read_text(), "post-checkout\n")
 
+    def test_the_repos_signing_and_recorded_resolutions_are_left_out(self):
+        self.commit("fix/1-a", {"shared.txt": "one\n"})
+        self.commit("fix/2-b", {"shared.txt": "two\n"})
+        self.git("config", "commit.gpgSign", "true")
+        self.git("config", "gpg.program", "false")
+        self.git("config", "rerere.enabled", "true")
+        self.assertEqual(self.combine(A, B).returncode, 0)
+        self.assertFalse((self.clone / ".git" / "rr-cache").exists())
+
     # Case 2
 
     def test_a_branch_that_conflicts_is_left_out_and_the_rest_go_in(self):
@@ -307,7 +316,7 @@ class Landing(unittest.TestCase):
         self.combine(A)
         self.git("remote", "set-url", "origin", str(self.tmp / "nowhere.git"))
         for args in (COMBINE_B, ("check",), ("verify",)):
-            self.assert_refused("git ls-remote: ", *args)
+            self.assert_refused("git ls-remote: fatal: ", *args)
 
     def test_outside_a_repository_is_refused(self):
         self.combine(A)
@@ -334,6 +343,24 @@ class Landing(unittest.TestCase):
             self.assertEqual(out.returncode, 2)
             self.assertIn("expected <number>=<branch>", out.stderr)
 
+    def test_the_commands_name_what_is_missing(self):
+        for args, words in (((), "command"), (("combine", "--issue", A), "--base"),
+                            (("combine", "--base", "main"), "--issue")):
+            out = self.run_it(*args)
+            self.assertEqual(out.returncode, 2)
+            self.assertIn(f"the following arguments are required: {words}", out.stderr)
+
+    def test_a_merge_that_cannot_be_committed_leaves_the_worktree_usable(self):
+        self.git("config", "--unset", "user.name")
+        self.git("config", "--unset", "user.email")
+        self.git("config", "user.useConfigOnly", "true")
+        out = self.combine(A)
+        self.assertEqual(out.returncode, 2, out)
+        self.assertIn("#1 fix/1-a did not merge: ", out.stderr)
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test@example.com")
+        self.assertEqual(self.combine(A).returncode, 0)
+
     def test_a_merge_that_fails_without_a_conflict_is_not_called_one(self):
         self.combine(A)
         self.git("switch", "-q", "--orphan", "fix/4-other")
@@ -341,6 +368,7 @@ class Landing(unittest.TestCase):
         out = self.combine(B, "4=fix/4-other")
         self.assertEqual(out.returncode, 2, out)
         self.assertIn("#4 fix/4-other did not merge: ", out.stderr)
+        self.assertIn("unrelated histories", out.stderr)
         self.assertNotIn("left out", out.stdout)
         # What the earlier combine wrote no longer describes the tree.
         self.assertFalse(self.state.exists())
