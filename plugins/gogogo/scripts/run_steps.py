@@ -44,7 +44,7 @@ LEADING = re.compile(r"(?:[A-Za-z_]\w*=\S*|nohup|env|exec|setsid(?:\s+-\S+)*|tim
                      r"|timeout(?:\s+(?:-[ks]\s+\S+|-\S+))*\s+\d[\d.]*[smhd]?)(?:\s+|$)")
 COMMENT_LINE = re.compile(r"""(?m)^[ \t]*#[^'"\n]*$""")  # one with a quote may end a quoted text
 COMMENT = re.compile(r"(?:^|\s)#.*")
-MESSAGE = re.compile(r"""(?<!\S)(?:-a?m|--message|--title|--body)[ \t=]*(?:"(?:[^"\\]|\\.)*"|'[^']*')""", re.S)
+MESSAGE = re.compile(r"""(?<!\S)(-a?m|--message|--title|--body)[ \t=]*("(?:[^"\\]|\\.)*"|'[^']*')""", re.S)
 PLACEHOLDER = re.compile(r"\S*<(?!\s)[^<>\n]*(?<!\s)>\S*")
 REDIRECTION = re.compile(r"(?:(?<!\S)\d+|&)?(?:>>?|<)&?\s*\S*")
 
@@ -90,8 +90,12 @@ def strip_leading(text):
 
 
 def plain(command):
-    """The command without heredoc bodies, the text of quoted messages, line continuations, comment lines and quote characters."""
-    text = MESSAGE.sub(" message", HEREDOC.sub(lambda m: m[3], command.replace("\\\n", " ")))
+    """The command without heredoc bodies, line continuations, comment lines and quote characters.
+
+    A quoted message becomes one word, so nothing in it splits or detaches the command.
+    """
+    text = HEREDOC.sub(lambda m: m[3], command.replace("\\\n", " "))
+    text = MESSAGE.sub(lambda m: f"{m[1]} " + re.sub(r"\W+", "_", m[2][1:-1]), text)
     return re.sub(r"['\"]", "", COMMENT_LINE.sub("", text))
 
 
@@ -112,10 +116,14 @@ def core(words):
     return [w for w in words if not (w.startswith("-") or w.isdigit() or w == "auto")]
 
 
-def lane_parts(setting, alone=core):
-    """The core words of each command a lane's `run` or `focused` is made of; `alone` reads a one-word command."""
-    text = PLACEHOLDER.sub("", plain(setting)) if isinstance(setting, str) else ""
-    return [core(s) if len(core(s)) > 1 else alone(s) for s in segments(text) if s[0] != "cd" and core(s)]
+def lane_parts(setting):
+    """The core words of each command a lane's `run` or `focused` is made of.
+
+    A command of one word keeps its `--test`: `node` alone would match every script.
+    """
+    text = plain(PLACEHOLDER.sub("", setting)) if isinstance(setting, str) else ""
+    parts = [(s, core(s)) for s in segments(text) if s[0] != "cd"]
+    return [words + ["--test"] if len(words) == 1 and "--test" in s else words for s, words in parts if words]
 
 
 def matches(part, words):
@@ -135,8 +143,7 @@ class Rules:
     """The repo's own commands, from its profile."""
 
     def __init__(self, settings):
-        # `node --test <file>` keeps its option: `node` alone would match every script.
-        self.lanes = [(lane_parts(lane.get("run")), lane_parts(lane.get("focused"), alone=list))
+        self.lanes = [(lane_parts(lane.get("run")), lane_parts(lane.get("focused")))
                       for lane in settings.get("lanes") or []]
         always = (settings.get("gates") or {}).get("always") or []
         self.gates = [words for words in map(setting_words, always) if words]

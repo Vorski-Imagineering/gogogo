@@ -251,6 +251,22 @@ class TestCommands(StepsCase):
             "pytest": "suite_full",
             "pytest a.py": "suite_focused",
             "pytest -m 'not slow'": "suite_focused"})
+        self.forms([{"run": "pytest -m 'not slow'"}], {
+            'pytest -m "not slow"': "suite_full",
+            "pytest -m 'not slow' a.py": "suite_focused",
+            "pytest -m smoke": None,
+            "pytest -m 'smoke'": None})
+
+    def test_12_a_lane_of_one_word_needs_its_test_option_and_no_other(self):
+        self.forms([{"run": "node --test", "focused": "node --test <file>"}], {
+            "node --test": "suite_full",
+            "node --test a.test.js": "suite_focused",
+            "node --version": None,
+            "node scripts/bump.js && git push": "push"})
+        self.forms([{"run": "make test", "focused": "pytest -q -n auto <file>"}], {
+            "pytest -x -n 4 a.py": "suite_focused",
+            "pytest a.py": "suite_focused"})
+        self.forms([{"run": "make test", "focused": 'pytest -m "<marker>"'}], {"pytest -m 'not slow'": "suite_focused"})
 
     def test_12_a_change_of_folder_in_a_lane_is_no_part_of_it(self):
         self.forms([{"run": "cd functions && npm test"}], {
