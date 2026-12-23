@@ -567,6 +567,8 @@ class TestParts(StepsCase):
 
     def test_commands(self):
         self.assertEqual(run_steps.plain("# x\nls"), "\nls")
+        self.assertEqual(run_steps.plain("x -m 'a & b' y"), "x -m a_b y")
+        self.assertEqual(run_steps.lane_parts(None), [])
         self.assertEqual(run_steps.script(["sh"]), ["sh"])
         self.assertIsNone(self.phase("shared move 5"))
         self.assertEqual(self.phase("git -C /r push origin HEAD"), "push")
