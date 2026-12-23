@@ -20,6 +20,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "plugins" / "gogogo" / "scripts" 
 # Keep the machine's git config (hooks, signing, default branch) out of the tests.
 ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 A, B, C = "1=fix/1-a", "2=fix/2-b", "3=fix/3-c"
+COMBINE_B = ("combine", "--base", "main", "--issue", B)
 
 
 class Landing(unittest.TestCase):
@@ -63,8 +64,12 @@ class Landing(unittest.TestCase):
         return self.git("rev-parse", ref, cwd=cwd)
 
     def run_it(self, *args, cwd=None):
-        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd or self.clone, env=ENV,
-                              capture_output=True, text=True)
+        """Run the script, checking on every run that nothing but its own worktree and state changed (case 6)."""
+        before = self.everything_else()
+        out = subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd or self.clone, env=ENV,
+                             capture_output=True, text=True)
+        self.assertEqual(self.everything_else(), before, args)
+        return out
 
     def combine(self, *issues, cwd=None):
         return self.run_it("combine", "--base", "main", *(a for i in issues for a in ("--issue", i)), cwd=cwd)
@@ -91,15 +96,18 @@ class Landing(unittest.TestCase):
                            self.git("status", "--porcelain", cwd=self.path)),
                 self.state.read_text() if self.state.exists() else None)
 
-    def assert_refused(self, out, words):
+    def assert_refused(self, words, *args, cwd=None):
+        """Exit 2 with `words` on stderr, and the landing worktree and state as they were (case 7)."""
+        before = self.landing_now()
+        out = self.run_it(*args, cwd=cwd)
         self.assertEqual((out.returncode, out.stdout), (2, ""), out)
         self.assertTrue(out.stderr.startswith("landing: "), out.stderr)
         self.assertIn(words, out.stderr)
+        self.assertEqual(self.landing_now(), before)
 
     # Case 1
 
     def test_branches_that_do_not_clash_are_combined_in_order(self):
-        before = self.everything_else()
         out = self.combine(C, A, B)
         self.assertEqual((out.returncode, out.stderr), (0, ""))
         tree = self.sha("HEAD^{tree}", cwd=self.path)
@@ -118,7 +126,6 @@ class Landing(unittest.TestCase):
             "issues": [{"issue": 3, "branch": "fix/3-c", "commit": self.sha("fix/3-c")},
                        {"issue": 1, "branch": "fix/1-a", "commit": self.sha("fix/1-a")},
                        {"issue": 2, "branch": "fix/2-b", "commit": self.sha("fix/2-b")}]})
-        self.assertEqual(self.everything_else(), before)
 
     def test_it_combines_what_is_on_origin_not_the_local_branches(self):
         self.git("switch", "-q", "fix/1-a")
@@ -144,7 +151,6 @@ class Landing(unittest.TestCase):
     def test_a_branch_that_conflicts_is_left_out_and_the_rest_go_in(self):
         self.commit("fix/1-a", {"shared.txt": "one\n", "also.txt": "one\n"})
         self.commit("fix/2-b", {"shared.txt": "two\n", "also.txt": "two\n"})
-        before = self.everything_else()
         out = self.combine(A, B, C)
         self.assertEqual(out.returncode, 0, out)
         lines = out.stdout.splitlines()
@@ -155,7 +161,6 @@ class Landing(unittest.TestCase):
         self.assertTrue((self.path / "c.txt").exists())
         self.assertEqual(self.git("status", "--porcelain", cwd=self.path), "")
         self.assertEqual([i["issue"] for i in json.loads(self.state.read_text())["issues"]], [1, 3])
-        self.assertEqual(self.everything_else(), before)
 
     def test_all_conflicting_exits_1(self):
         self.commit("fix/1-a", {"shared.txt": "one\n"})
@@ -169,10 +174,8 @@ class Landing(unittest.TestCase):
 
     def test_check_passes_at_once_and_names_what_moved(self):
         self.combine(A, B)
-        before = self.everything_else()
         out = self.run_it("check")
         self.assertEqual((out.returncode, out.stdout), (0, "unchanged: main and 2 branch(es)\n"))
-        self.assertEqual(self.everything_else(), before)
 
         old, new = self.sha("fix/2-b"), self.commit("fix/2-b", {"b.txt": "again\n"})
         out = self.run_it("check")
@@ -208,13 +211,11 @@ class Landing(unittest.TestCase):
         for branch in ("fix/1-a", "fix/2-b", "fix/3-c"):
             self.assertEqual(self.run_it("verify").returncode, 1, branch)
             self.squash(branch)
-        before = self.everything_else()
         out = self.run_it("verify")
         tree = self.sha("main^{tree}")
         self.assertEqual((out.returncode, out.stdout),
                          (0, f"same files: main {self.sha('main')[:7]} is the tested tree {tree[:7]}\n"))
         self.assertNotEqual(self.sha("main"), json.loads(self.state.read_text())["commit"])
-        self.assertEqual(self.everything_else(), before)
 
     def test_verify_names_what_landed_in_between(self):
         self.combine(A, B)
@@ -259,64 +260,53 @@ class Landing(unittest.TestCase):
             with self.subTest(file=name):
                 self.assertEqual(self.combine(A).returncode, 0)
                 (self.path / name).write_text("someone's work\n")
-                before = self.landing_now(), self.everything_else()
-                for args in (("combine", "--base", "main", "--issue", B), ("clean",)):
-                    self.assert_refused(self.run_it(*args), "holds uncommitted changes")
-                    self.assertEqual((self.landing_now(), self.everything_else()), before)
+                for args in (COMBINE_B, ("clean",)):
+                    self.assert_refused("holds uncommitted changes", *args)
                     self.assertEqual((self.path / name).read_text(), "someone's work\n")
                 self.git("stash", "-q", "-u", cwd=self.path)
 
     def test_a_landing_path_on_a_branch_is_refused_and_left_alone(self):
         self.combine(A)
         self.git("switch", "-q", "-c", "someones", cwd=self.path)
-        before = self.landing_now(), self.everything_else()
-        for args in (("combine", "--base", "main", "--issue", B), ("clean",)):
-            self.assert_refused(self.run_it(*args), "is on branch someones")
-            self.assertEqual((self.landing_now(), self.everything_else()), before)
+        for args in (COMBINE_B, ("clean",)):
+            self.assert_refused("is on branch someones", *args)
 
     def test_a_folder_that_is_no_worktree_is_refused_and_left_alone(self):
-        self.path.mkdir()
-        for args in (("combine", "--base", "main", "--issue", B), ("clean",)):
-            self.assert_refused(self.run_it(*args), "is not a worktree of this repo")
-        self.assertTrue(self.path.is_dir())
+        self.git("clone", "-q", "origin.git", str(self.path), cwd=self.tmp)
+        for args in (COMBINE_B, ("clean",)):
+            self.assert_refused("is not a worktree of this repo", *args)
 
     # Case 7
 
     def test_refusals_change_nothing(self):
         self.combine(A)
-        before = self.landing_now(), self.everything_else()
-        for issues, words in (((B, "4=fix/4-gone"), "fix/4-gone is not on origin"),
-                              ((B, C, "2=fix/1-a"), "#2 is given twice")):
-            with self.subTest(words=words):
-                self.assert_refused(self.combine(*issues), words)
-                self.assertEqual((self.landing_now(), self.everything_else()), before)
-        self.assert_refused(self.run_it("combine", "--base", "gone", "--issue", B), "gone is not on origin")
-        self.assertEqual((self.landing_now(), self.everything_else()), before)
+        self.assert_refused("fix/4-gone is not on origin", *COMBINE_B, "--issue", "4=fix/4-gone")
+        self.assert_refused("#2 is given twice", *COMBINE_B, "--issue", C, "--issue", "2=fix/1-a")
+        self.assert_refused("gone is not on origin", "combine", "--base", "gone", "--issue", B)
 
     def test_a_fetch_that_fails_is_refused(self):
         self.combine(A)
         self.git("remote", "set-url", "origin", str(self.tmp / "nowhere.git"))
-        before = self.landing_now()
-        for args in (("combine", "--base", "main", "--issue", B), ("check",), ("verify",)):
-            self.assert_refused(self.run_it(*args), "git ls-remote: ")
-            self.assertEqual(self.landing_now(), before)
+        for args in (COMBINE_B, ("check",), ("verify",)):
+            self.assert_refused("git ls-remote: ", *args)
 
     def test_outside_a_repository_is_refused(self):
-        for args in (("combine", "--base", "main", "--issue", A), ("check",), ("verify",), ("clean",)):
-            self.assert_refused(self.run_it(*args, cwd=self.tmp), "not a git repository")
+        self.combine(A)
+        for args in (COMBINE_B, ("check",), ("verify",), ("clean",)):
+            self.assert_refused("not a git repository", *args, cwd=self.tmp)
 
     def test_check_and_verify_need_a_state(self):
         for args in (("check",), ("verify",)):
-            self.assert_refused(self.run_it(*args), "nothing is combined")
+            self.assert_refused("nothing is combined", *args)
         self.combine(A)
         self.state.write_text("{")
-        self.assert_refused(self.run_it("check"), "nothing is combined")
+        self.assert_refused("nothing is combined", "check")
 
     def test_verify_without_the_base_on_origin_is_refused(self):
         self.combine(A)
         self.git("config", "receive.denyDeleteCurrent", "ignore", cwd=self.tmp / "origin.git")
         self.git("push", "-q", "origin", ":main")
-        self.assert_refused(self.run_it("verify"), "main is not on origin")
+        self.assert_refused("main is not on origin", "verify")
         self.assertIn("moved: main", self.run_it("check").stdout)
 
     def test_an_issue_needs_a_number_and_a_branch(self):
@@ -347,14 +337,12 @@ class Landing(unittest.TestCase):
     # Case 8
 
     def test_clean_removes_the_worktree_and_the_state(self):
-        before = self.everything_else()
         self.combine(A)
         out = self.run_it("clean")
         self.assertEqual((out.returncode, out.stdout), (0, f"removed {self.path}\n"))
         self.assertFalse(self.path.exists())
         self.assertFalse(self.state.exists())
         self.assertNotIn("landing", self.git("worktree", "list"))
-        self.assertEqual(self.everything_else(), before)
         out = self.run_it("clean")
         self.assertEqual((out.returncode, out.stdout), (0, ""))
 
@@ -363,7 +351,6 @@ class Landing(unittest.TestCase):
     def test_from_an_issues_worktree_it_uses_the_main_worktrees_path(self):
         own = self.tmp / "clone-wt-1"
         self.git("worktree", "add", "-q", str(own), "fix/1-a")
-        before = self.everything_else()
         self.assertEqual(self.combine(A, B, cwd=own).returncode, 0)
         self.assertTrue((self.path / "b.txt").exists())
         self.assertTrue(self.state.exists())
@@ -371,7 +358,6 @@ class Landing(unittest.TestCase):
         self.assertEqual(self.run_it("check", cwd=own).returncode, 0)
         self.assertEqual(self.run_it("clean", cwd=own).returncode, 0)
         self.assertFalse(self.path.exists())
-        self.assertEqual(self.everything_else(), before)
 
 
 if __name__ == "__main__":
