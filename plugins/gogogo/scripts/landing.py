@@ -10,7 +10,7 @@
 once, on their combined tree, and then merges each one on its own. This script
 does the git part, in one worktree of its own, `<main worktree>-wt-landing`. It
 opens, merges and closes no pull request, pushes nothing, and touches no other
-worktree and no branch. The repo's git hooks do not run for it.
+worktree and no branch. The repo's merge and commit hooks do not run for it.
 
   combine  fetches, sets the landing worktree (made, or reused when it is clean
            and detached) to `origin/<base>`, and merges each `origin/<branch>`
@@ -47,9 +47,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from worktree_sweep import LANDING, worktrees  # noqa: E402
 
-# Throwaway merges on nobody's branch: none of the repo's hooks, signing or
-# recorded conflict resolutions apply to them.
-CONFIG = ("-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", "-c", "rerere.enabled=false")
+# For the merges, which are throwaway and on nobody's branch: no hooks, no signing and no
+# recorded conflict resolutions. A checkout keeps its hook, which may set the worktree up.
+MERGE = ("-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", "-c", "rerere.enabled=false")
 MOST_FILES = 20
 
 
@@ -58,7 +58,7 @@ class Refused(Exception):
 
 
 def run(*args, cwd=None):
-    return subprocess.run(["git", *CONFIG, *args], cwd=cwd, capture_output=True, text=True)
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, errors="replace")
 
 
 def git(*args, cwd=None):
@@ -105,14 +105,11 @@ def write_state(state):
 
 
 def landing():
-    """(main worktree, landing path, whether it is there), refusing one that is not ours to change."""
+    """(landing path, whether it is there), refusing one that is not ours to change."""
     trees = worktrees()
-    if trees is None:
-        raise Refused("not a git repository")
-    main = trees[0]["path"]
-    path = main + LANDING
+    path = trees[0]["path"] + LANDING
     if not os.path.lexists(path):
-        return main, path, False
+        return path, False
     tree = next((t for t in trees if t["path"] == path), None)
     if tree is None:
         raise Refused(f"{path} is not a worktree of this repo")
@@ -120,7 +117,7 @@ def landing():
         raise Refused(f"{path} is on branch {tree['branch']}")
     if git("status", "--porcelain", "--untracked-files=normal", cwd=path):
         raise Refused(f"{path} holds uncommitted changes")
-    return main, path, True
+    return path, True
 
 
 def combine(base, issues):
@@ -128,7 +125,7 @@ def combine(base, issues):
     twice = sorted({n for n in numbers if numbers.count(n) > 1})
     if twice:
         raise Refused(f"#{twice[0]} is given twice")
-    main, path, there = landing()
+    path, there = landing()
     commits = fetch([base, *(b for _, b in issues)])
     for branch in (base, *(b for _, b in issues)):
         if branch not in commits:
@@ -138,14 +135,16 @@ def combine(base, issues):
     state_file().unlink(missing_ok=True)
     if there:
         git("checkout", "-q", "--detach", commits[base], cwd=path)
+        # It was clean, so what is untracked now is output that only the last batch's .gitignore hid.
+        git("clean", "-q", "-f", "-d", cwd=path)
     else:
         # --force: a landing worktree whose folder was deleted is still registered.
-        git("worktree", "add", "-q", "--force", "--detach", path, commits[base], cwd=main)
+        git("worktree", "add", "-q", "--force", "--detach", path, commits[base])
 
     included = []
     for number, branch in issues:
         sha = commits[branch]
-        out = run("merge", "-q", "--no-ff", "-m", f"Landing: #{number} {branch}", sha, cwd=path)
+        out = run(*MERGE, "merge", "-q", "--no-ff", "-m", f"Landing: #{number} {branch}", sha, cwd=path)
         if out.returncode == 0:
             included.append({"issue": number, "branch": branch, "commit": sha})
             print(f"in #{number} {branch} {sha[:7]}")
@@ -192,9 +191,9 @@ def verify():
 
 
 def clean():
-    main, path, there = landing()
+    path, there = landing()
     if there:
-        git("worktree", "remove", path, cwd=main)
+        git("worktree", "remove", path)
         print(f"removed {path}")
     state_file().unlink(missing_ok=True)
     return 0
@@ -218,6 +217,11 @@ def main(argv=None):
     commands.add_parser("clean", help="remove the landing worktree and the state")
     args = parser.parse_args(argv)
     try:
+        trees = worktrees()
+        if trees is None:
+            raise Refused("not a git repository")
+        # The current folder may be inside the landing worktree, which this changes or removes.
+        os.chdir(trees[0]["path"])
         if args.command == "combine":
             return combine(args.base, args.issues)
         return {"check": check, "verify": verify, "clean": clean}[args.command]()

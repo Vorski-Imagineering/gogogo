@@ -55,7 +55,7 @@ class Landing(unittest.TestCase):
         for name, text in files.items():
             (self.clone / name).write_text(text)
         self.git("add", *files)
-        self.git("commit", "-q", "-m", f"change {', '.join(files)}")
+        self.git("commit", "-q", "-m", f"change {branch}")
         self.git("push", "-q", "origin", branch)
         self.git("switch", "-q", "main")
         return self.sha(branch)
@@ -137,14 +137,15 @@ class Landing(unittest.TestCase):
         self.assertTrue((self.path / "a.txt").exists())
         self.assertFalse((self.path / "unpushed.txt").exists())
 
-    def test_the_repos_hooks_do_not_run(self):
+    def test_only_the_hook_that_prepares_a_worktree_runs(self):
+        # A post-checkout hook sets a builder's worktree up, so the tested one needs it too.
         for hook in ("post-checkout", "pre-merge-commit", "commit-msg", "post-merge"):
             path = self.clone / ".git" / "hooks" / hook
             path.parent.mkdir(exist_ok=True)
-            path.write_text(f"#!/bin/sh\necho {hook} >> {self.tmp}/hooks.log\nexit 1\n")
+            path.write_text(f"#!/bin/sh\necho {hook} >> {self.tmp}/hooks.log\n")
             path.chmod(0o755)
         self.assertEqual(self.combine(A).returncode, 0)
-        self.assertFalse((self.tmp / "hooks.log").exists())
+        self.assertEqual((self.tmp / "hooks.log").read_text(), "post-checkout\n")
 
     # Case 2
 
@@ -161,6 +162,15 @@ class Landing(unittest.TestCase):
         self.assertTrue((self.path / "c.txt").exists())
         self.assertEqual(self.git("status", "--porcelain", cwd=self.path), "")
         self.assertEqual([i["issue"] for i in json.loads(self.state.read_text())["issues"]], [1, 3])
+
+    def test_a_conflict_in_a_name_that_is_not_utf8_is_left_out_too(self):
+        name = os.fsdecode(b"caf\xe9")
+        self.commit("fix/1-a", {name: "one\n"})
+        self.commit("fix/2-b", {name: "two\n"})
+        out = self.combine(A, B, C)
+        self.assertEqual(out.returncode, 0, out)
+        self.assertIn("left out #2 fix/2-b: conflicts in caf", out.stdout)
+        self.assertTrue((self.path / "c.txt").exists())
 
     def test_all_conflicting_exits_1(self):
         self.commit("fix/1-a", {"shared.txt": "one\n"})
@@ -248,6 +258,15 @@ class Landing(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.path.glob("*.txt")), ["c.txt", "shared.txt"])
         self.assertEqual((self.path / "shared.txt").read_text(), "newer\n")
         self.assertTrue((self.path / "built" / "kept").exists())
+
+    def test_output_that_only_a_dropped_branch_ignored_does_not_block_the_next_batch(self):
+        self.commit("fix/1-a", {".gitignore": "built/\n"})
+        self.combine(A, B)
+        (self.path / "built").mkdir()
+        (self.path / "built" / "output").write_text("x\n")
+        for _ in range(2):
+            self.assertEqual(self.combine(B).returncode, 0)
+            self.assertFalse((self.path / "built").exists())
 
     def test_a_landing_folder_that_was_deleted_is_made_again(self):
         self.combine(A)
@@ -345,6 +364,21 @@ class Landing(unittest.TestCase):
         self.assertNotIn("landing", self.git("worktree", "list"))
         out = self.run_it("clean")
         self.assertEqual((out.returncode, out.stdout), (0, ""))
+
+    def test_clean_from_inside_the_landing_worktree(self):
+        self.combine(A)
+        out = self.run_it("clean", cwd=self.path)
+        self.assertEqual((out.returncode, out.stderr), (0, ""))
+        self.assertFalse(self.path.exists())
+        self.assertFalse(self.state.exists())
+
+    def test_combine_from_a_folder_the_new_base_does_not_have(self):
+        (self.clone / "sub").mkdir()
+        self.commit("fix/1-a", {"sub/x.txt": "x\n"})
+        self.combine(A)
+        out = self.combine(B, cwd=self.path / "sub")
+        self.assertEqual((out.returncode, out.stderr), (0, ""))
+        self.assertEqual([i["issue"] for i in json.loads(self.state.read_text())["issues"]], [2])
 
     # Case 9
 
