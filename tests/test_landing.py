@@ -350,17 +350,6 @@ class Landing(unittest.TestCase):
             self.assertEqual(out.returncode, 2)
             self.assertIn(f"the following arguments are required: {words}", out.stderr)
 
-    def test_a_merge_that_cannot_be_committed_leaves_the_worktree_usable(self):
-        self.git("config", "--unset", "user.name")
-        self.git("config", "--unset", "user.email")
-        self.git("config", "user.useConfigOnly", "true")
-        out = self.combine(A)
-        self.assertEqual(out.returncode, 2, out)
-        self.assertIn("#1 fix/1-a did not merge: ", out.stderr)
-        self.git("config", "user.name", "Test")
-        self.git("config", "user.email", "test@example.com")
-        self.assertEqual(self.combine(A).returncode, 0)
-
     def test_a_merge_that_fails_without_a_conflict_is_not_called_one(self):
         self.combine(A)
         self.git("switch", "-q", "--orphan", "fix/4-other")

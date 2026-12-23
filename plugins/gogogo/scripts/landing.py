@@ -150,7 +150,6 @@ def combine(base, issues):
             continue
         files = names("--diff-filter=U", cwd=path)
         if not files:
-            run("merge", "--abort", cwd=path)
             raise Refused(f"#{number} {branch} did not merge: {(out.stderr or out.stdout).strip()}")
         git("merge", "--abort", cwd=path)
         print(f"left out #{number} {branch}: conflicts in {', '.join(files)}")
