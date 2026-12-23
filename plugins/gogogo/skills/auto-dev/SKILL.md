@@ -470,8 +470,8 @@ integration and merging follow this skill and the profile. See the profile's
 - In the skip marker (§2, *Hand back a skip*), `session` is
   `$CLAUDE_CODE_SESSION_ID`, as in `/gogogo:dev`'s record, and `unknown`
   when it is unset.
-- **Polling background work** (§4): `rm -f <scratch>/job.pid`, then start the
-  job so it records a pid that lives as long as it does,
+- **Polling background work** (§4): `rm -f <scratch>/job.pid`, then start the job with the shell tool's
+  `run_in_background`, never with `&`, `nohup` or `setsid` (they hide its end from the run log), so it records a pid that lives as long as it does,
   `sh -c 'echo $$ > <scratch>/job.pid.tmp && mv <scratch>/job.pid.tmp <scratch>/job.pid; <command>; echo "exit=$?"' > <output file> 2>&1`
   (the background tool's task id is not a pid), and once `<scratch>/job.pid`
   exists use its number as `<pid>`. The output file's last line, `exit=<n>`, is

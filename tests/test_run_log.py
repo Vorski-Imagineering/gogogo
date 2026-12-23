@@ -194,6 +194,22 @@ class TestKept(RunLogCase):
         run = self.start(T.format(3, 0))
         self.assertEqual(self.close(run, T.format(4, 0)), "run_log: steps not read: no session recorded")
 
+    def test_14_a_read_with_no_steps_yet_never_replaces_the_file(self):
+        run, _ = self.closed_run()
+        before, shown = self.kept(run), self.summary()
+        for path in (self.config / "projects").rglob("*.jsonl"):
+            path.write_text("")
+        self.file().bash(500, 501, "ls")
+        self.file(agent="agent-a").say(1, "x")
+        self.assertEqual(self.summary(), shown)
+        self.assertEqual(self.kept(run), before)
+
+    def test_close_before_any_other_tool_call_says_there_are_no_steps_yet(self):
+        self.file().use(1, "ls")
+        run = self.start(T.format(1, 0), session=SESSION)
+        self.assertEqual(self.close(run, T.format(2, 0)), "run_log: steps not read: no steps yet")
+        self.assertIsNone(self.kept(run))
+
     def test_a_steps_file_that_cannot_be_written_is_said_and_stops_nothing(self):
         run = self.start(session=SESSION)
         self.file().bash(10, 40, FULL)
@@ -528,10 +544,20 @@ class TestNow(RunLogCase):
         main.bash(30, 35, "cd /r/x-wt-7; git push")
         self.assertEqual(self.now("--at", T.format(1, 0))["open"], [])
 
-    def test_a_step_still_open_is_listed_after_later_steps(self):
+    def test_an_untold_background_step_is_listed_until_its_own_issues_next_step(self):
         self.start(session=SESSION)
         main = self.file()
-        main.background(10, None, f"cd /r/x-wt-7; {FULL}").bash(20, 25, "cd /r/x-wt-7; git push")
+        main.background(10, None, f"cd /r/x-wt-7; {FULL}").bash(20, 25, "cd /r/x-wt-8; git push")
+        self.assertEqual([(s["phase"], s["issue"], s["detached"]) for s in self.now("--at", T.format(1, 0))["open"]],
+                         [("suite_full", 7, False)])
+        main.bash(30, 35, "cd /r/x-wt-7; git push")
+        self.assertEqual(self.now("--at", T.format(1, 0))["open"], [])
+
+    def test_a_foreground_step_still_open_is_listed_after_later_steps(self):
+        self.start(session=SESSION)
+        main = self.file()
+        main.use(10, f"cd /r/x-wt-7; {FULL}")
+        main.bash(20, 25, "cd /r/x-wt-7; git push")
         self.assertEqual([(s["phase"], s["detached"]) for s in self.now("--at", T.format(1, 0))["open"]],
                          [("suite_full", False)])
 
@@ -613,7 +639,8 @@ class TestSummary(RunLogCase):
         want = {"run": run, "wall": 3000, "steps_unread": None,
                 "issues": {"1": {"suite_full": 120, "push": 10, "review": 100, "other": 150, "idle": 0},
                            "2": {"suite_full": None, "push": 20, "other": 1, "idle": 2400}},
-                "no_issue": {"push": 10}, "full_suites": 3, "full_suites_per_merged_issue": 3.0,
+                "no_issue": {"push": 10}, "full_suites": 3,
+                "full_suites_timed": 2, "full_suite_median": None, "full_suites_per_merged_issue": 3.0,
                 "share": {"suite_full": 4.0, "push": 1.3, "review": 3.3}, "gap_after_merge": {"1": 60},
                 "transcripts": 3, "unread_lines": 1, "steps": 7, "without_end": 1}
         self.assertEqual(self.summary(), want)
@@ -623,7 +650,7 @@ class TestSummary(RunLogCase):
             "  issue 1: suite_full 120s, push 10s, review 100s, other 150s, idle 0s",
             "  issue 2: suite_full unknown, push 20s, other 1s, idle 2400s",
             "  no issue: push 10s",
-            "  full suites: 3, per merged issue: 3.0",
+            "  full suites: 3 (2 timed), median n/a, per merged issue: 3.0",
             "  share of run: suite_full 4.0%, push 1.3%, review 3.3%",
             "  gap after issue 1 merged: 60s",
             "  3 session files read, 1 lines not understood, 1 steps without an end"]))
@@ -633,7 +660,27 @@ class TestSummary(RunLogCase):
         self.file().bash(10, 20, FULL)
         self.mark(run, 1, "stopped", T.format(1, 0))
         self.assertIsNone(self.summary()["full_suites_per_merged_issue"])
-        self.assertIn("  full suites: 1, per merged issue: n/a", self.rl("summary").stdout.splitlines())
+        self.assertIn("  full suites: 1 (1 timed), median n/a, per merged issue: n/a", self.rl("summary").stdout.splitlines())
+
+    def test_21_a_median_needs_three_timed_suites_and_half_of_them(self):
+        for lengths, untimed, timed, median in (((10, 20), 0, 2, None), ((10, 50, 20), 1, 3, 20),
+                                                ((10, 50, 20), 3, 3, 20), ((10, 50, 20), 4, 3, None),
+                                                ((10, 20, 30, 40), 0, 4, 25)):
+            with self.subTest(lengths=lengths, untimed=untimed):
+                shutil.rmtree(self.config, ignore_errors=True)
+                shutil.rmtree(self.runs, ignore_errors=True)
+                self.start(session=SESSION)
+                main = self.file()
+                for n, length in enumerate(lengths):
+                    main.bash(100 * n, 100 * n + length, FULL)
+                for n in range(untimed):
+                    main.bash(1000 + n, 1000 + n, f"{FULL} &")
+                data = self.summary()
+                self.assertEqual((data["full_suites"], data["full_suites_timed"], data["full_suite_median"]),
+                                 (len(lengths) + untimed, timed, median))
+                shown = "n/a" if median is None else f"{median}s"
+                self.assertIn(f"  full suites: {len(lengths) + untimed} ({timed} timed), median {shown}, "
+                              "per merged issue: n/a", self.rl("summary").stdout.splitlines())
 
     def test_18_an_issue_marked_merged_twice_is_one(self):
         run = self.start(session=SESSION)

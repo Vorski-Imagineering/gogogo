@@ -161,6 +161,24 @@ class TestTimes(StepsCase):
         self.assertEqual(self.steps(), [("suite_full", None, 10, 80)])
         self.assertNotIn("detached", self.read()["steps"][0])
 
+    def test_13_an_ampersand_in_a_quoted_message_detaches_nothing(self):
+        main = self.file()
+        commands = ['git commit -m "a & b" && git push', "git commit -am 'a & b' && git push",
+                    'git commit --message="say \\"a & b\\"\nc & d" && git push', "git commit -m'a & b'; git push",
+                    'git push; gh pr create --title "a & b" --body \'c & "d" & e\'',
+                    'git commit -m "$(cat <<\'EOF\'\nit\'s "a" & b\nEOF\n)" && git push']
+        for n, command in enumerate(commands):
+            main.bash(n * 10, n * 10 + 5, command)
+        self.assertEqual(self.steps(), [("push", None, n * 10, 5) for n in range(len(commands))])
+
+    def test_13_an_ampersand_in_a_quoted_command_still_detaches(self):
+        commands = [f"sh -c '{FULL} & y'", f"git commit -m 'a' && {FULL} &", 'x-m "a & b"; git push',
+                    f'gh pr edit --body-file "a" && {FULL} & echo "b"']
+        main = self.file()
+        for n, command in enumerate(commands):
+            main.bash(n * 10, n * 10 + 5, command)
+        self.assertEqual([s.get("detached") for s in self.read()["steps"]], [True] * 4)
+
     def test_8_only_steps_that_start_inside_the_window(self):
         main = self.file()
         for start in (0, 99, 100, 200, 201):
@@ -194,12 +212,53 @@ class TestCommands(StepsCase):
         lanes = {"lanes": [{"name": "e", "run": "CI=1 python3 tools/evals.py --all"}, {"name": "live", "env": "local"}]}
         self.assertEqual(self.phase("python3 tools/evals.py --all", lanes), "suite_full")
         self.assertEqual(self.phase("python3 tools/evals.py --all one", lanes), "suite_focused")
-        self.assertIsNone(self.phase("python3 tools/evals.py", lanes))
+        self.assertEqual(self.phase("python3 tools/evals.py", lanes), "suite_full")  # options do not count
+        self.assertIsNone(self.phase("python3 tools/other.py --all", lanes))
 
     def test_3_a_lane_whose_commands_share_nothing_is_its_whole_run(self):
         lanes = {"lanes": [{"run": "make check", "focused": "pytest <module>"}]}
         self.assertEqual(self.phase("make check", lanes), "suite_full")
         self.assertIsNone(self.phase("ls", lanes))
+
+    def forms(self, lanes, wanted):
+        for command, want in wanted.items():
+            self.assertEqual(self.phase(command, {"lanes": lanes}), want, command)
+
+    def test_12_a_lane_of_joined_commands_is_full_when_every_one_ran(self):
+        self.forms([{"run": "npm run typecheck && npm test", "focused": "node --test <file>"}], {
+            "npm run typecheck && npm test": "suite_full",
+            "npm test > log 2>&1; npm run typecheck": "suite_full",
+            "npm test": "suite_focused",
+            "npm run typecheck": "suite_focused",
+            "npm run typecheck && npm test one": "suite_focused",
+            "node --test src/a.test.ts": "suite_focused",
+            "npm install": None,
+            "npm run build": None,
+            "npm typecheck run": None})
+
+    def test_12_a_lane_that_shares_only_its_launcher_with_focused(self):
+        self.forms([{"run": "pnpm test", "focused": "pnpm vitest run <file>"}], {
+            "pnpm test": "suite_full",
+            "pnpm vitest run src/a.test.ts": "suite_focused",
+            "pnpm test src/a.test.ts": "suite_focused",
+            "pnpm install": None,
+            "npm test": None})
+
+    def test_12_a_change_of_folder_in_a_lane_is_no_part_of_it(self):
+        self.forms([{"run": "cd functions && npm test"}], {
+            "cd functions && npm test": "suite_full",
+            "npm test": "suite_full",
+            "cd functions": None})
+
+    def test_12_a_whole_word_with_a_placeholder_is_left_out_and_a_redirection_is_not_one(self):
+        self.forms([{"run": "make check < in > out", "focused": "make one-<test name>.log quick"}], {
+            "make check": "suite_full",
+            "make quick": "suite_focused",
+            "make in": None})
+
+    def test_12_parts_of_two_lanes_are_not_one_suite_and_any_lane_can_be_full(self):
+        lanes = [{"run": "make a && make b"}, {"run": "make c && make d"}, {"name": "live"}, {"run": 5}]
+        self.forms(lanes, {"make a; make c": "suite_focused", "make d; make c": "suite_full", "ls": None})
 
     def test_4_a_comment_line_is_no_command_and_detaches_nothing(self):
         for command in (f"# earlier ({FULL}) passed\nls", "sleep 5\n  # wait (gh pr checks 12)"):
@@ -413,7 +472,8 @@ class TestReasons(StepsCase):
     def test_9_a_tool_call_outside_the_window_does_not_count(self):
         self.file().use(5, "ls")
         self.assertIsNone(self.read()["reason"])
-        self.assertIn("not understood", self.read(since=6)["reason"])
+        self.assertEqual(self.read(since=6)["reason"], "no steps yet")
+        self.assertEqual(self.read(until=4)["reason"], "no steps yet")
 
     def test_9_a_broken_line_is_counted_and_skipped(self):
         self.file().bash(1, 2, FULL).raw("{broken").raw("").bash(3, 4, FULL)

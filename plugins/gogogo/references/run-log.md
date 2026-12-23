@@ -28,7 +28,9 @@ and card moves from the session files Claude Code keeps on this machine
 (`scripts/run_steps.py`). Do not time a step by hand, and do not change how a
 command is run for the log's sake. A command detached in the shell (`nohup`,
 `setsid`, a trailing `&`) is listed as a step without an end, because the
-session files do not show when it finished.
+session files do not show when it finished. Long jobs are started with the shell
+tool's background option instead, whose end is recorded
+(`skills/auto-dev/SKILL.md`, *Claude-specific*).
 
 ## Rules
 

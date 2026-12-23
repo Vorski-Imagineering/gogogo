@@ -27,8 +27,9 @@ written: <reason>` on stderr) or the steps cannot be read (`run_log: steps not
 read: <reason>`), so the log never stops a run, and 2 for a bad argument.
 
 `now` prints the newest run (or `--run`): what it is doing and since when.
-`summary` prints seconds per phase per issue, and full test suites per merged
-issue; `--session` names the session of a log that does not record its own.
+`summary` prints seconds per phase per issue, and the full test suites: how many,
+how many of them were timed, their median when enough were, and how many per
+merged issue; `--session` names the session of a log that does not record its own.
 Both exit 3 with nothing to show (`no run log here`, `no timed steps`).
 """
 import argparse
@@ -37,6 +38,7 @@ import json
 import os
 import re
 import secrets
+import statistics
 import subprocess
 import sys
 from pathlib import Path
@@ -198,7 +200,7 @@ def read_run_steps(args, path, lines, keep=False, complete=False):
     kept = kept_steps(path)
     if kept and result["reason"] is None and kept["transcripts"] > result["transcripts"]:
         return kept
-    if kept and result["reason"] in (run_steps.NO_SESSION, run_steps.NOT_FOUND):
+    if kept and result["reason"] in (run_steps.NO_SESSION, run_steps.NOT_FOUND, run_steps.NO_STEPS_YET):
         return kept
     if keep and result["reason"] is None:
         record = {"v": 1, "run": path.stem, "complete": complete or bool(kept and kept.get("complete")), **result}
@@ -264,12 +266,12 @@ def cmd_close(args):
 
 
 def open_steps(steps, now):
-    """The steps without an end; a detached one only until its issue's next step."""
+    """The steps without an end; a detached or background one only until its issue's next step."""
     out = []
     for step in steps:
         detached = bool(step.get("detached"))
         later = any(s["issue"] == step["issue"] and s["start"] > step["start"] for s in steps)
-        if step["end"] is None and not (detached and later):
+        if step["end"] is None and not ((detached or step["background"]) and later):
             since = parse_time(step["start"])
             out.append({"phase": step["phase"], "issue": step["issue"], "since": iso(since),
                         "seconds": int((now - since).total_seconds()), "detached": detached})
@@ -326,6 +328,13 @@ def phase_seconds(steps):
     return out
 
 
+def usual_seconds(count, timed):
+    """The median of the timed suites; None when fewer than three, or than half of all `count`, were timed."""
+    if len(timed) < 3 or 2 * len(timed) < count:
+        return None
+    return round(statistics.median((end - start).total_seconds() for start, end in timed))
+
+
 def seconds_line(phases):
     return ", ".join(f"{p} {'unknown' if s is None else f'{s}s'}" for p, s in phases.items())
 
@@ -353,9 +362,12 @@ def summarize(lines, result):
             after = [t for issue, t in firsts.items() if issue not in (None, x["issue"]) and t >= at]
             if after:
                 gaps[str(x["issue"])] = int((min(after) - at).total_seconds())
-    full = sum(1 for s in steps if s["phase"] == "suite_full")
+    suites = [s for s in steps if s["phase"] == "suite_full"]
+    full, timed = len(suites), spans(suites)
     return {**out, "issues": issues, "no_issue": phase_seconds([s for s in steps if s["issue"] is None]),
-            "full_suites": full, "full_suites_per_merged_issue": round(full / len(merged), 1) if merged else None,
+            "full_suites": full, "full_suites_timed": len(timed),
+            "full_suite_median": usual_seconds(full, timed),
+            "full_suites_per_merged_issue": round(full / len(merged), 1) if merged else None,
             "share": {p: round(100 * s / out["wall"], 1) if out["wall"] else 0.0
                       for p, s in phase_seconds(steps).items() if s is not None},
             "gap_after_merge": gaps, "transcripts": result["transcripts"],
@@ -371,8 +383,9 @@ def print_summary(r):
         print(f"  issue {issue}: {seconds_line(phases)}")
     if r["no_issue"]:
         print(f"  no issue: {seconds_line(r['no_issue'])}")
-    per = r["full_suites_per_merged_issue"]
-    print(f"  full suites: {r['full_suites']}, per merged issue: {'n/a' if per is None else per}")
+    per, median = r["full_suites_per_merged_issue"], r["full_suite_median"]
+    print(f"  full suites: {r['full_suites']} ({r['full_suites_timed']} timed), "
+          f"median {'n/a' if median is None else f'{median}s'}, per merged issue: {'n/a' if per is None else per}")
     if r["share"]:
         print("  share of run: " + ", ".join(f"{p} {s}%" for p, s in r["share"].items()))
     for issue, gap in r["gap_after_merge"].items():
