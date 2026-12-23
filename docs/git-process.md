@@ -16,6 +16,7 @@ the repo's profile, `.agents/dev-process.md`
 | `integration.command` | For `merge-script`: the repo's own merge command. |
 | `integration.ci_before_merge` | Whether a PR on which no CI check ran may not merge (always so for a release and under `run-branch-pr`). Checks that exist are always awaited. |
 | `integration.mode_check` | A command that proves the session can run without prompts, in place of the plugin's check. |
+| `auto_dev.builders` | How many issues an unattended run builds at once (absent: one). See [Several issues at once](#several-issues-at-once). |
 | `gates.always`, `gates.when` | Checks run before every merge, and extra ones by path. |
 | `stages` | Where a merged change goes next, and which board column says so. |
 | `independence` | Which decisions Claude asks about and which it takes itself: `junior-dev` (default), `tech-lead` or `product-owner`. |
@@ -30,7 +31,8 @@ the repo's profile, `.agents/dev-process.md`
 ```
 
 One issue, one branch, one pull request, one squash commit on the base. The
-next issue starts from the base that now holds the previous merge.
+next issue starts from the base that now holds the previous merge, unless the
+run builds [several issues at once](#several-issues-at-once).
 
 ## Branches
 
@@ -86,7 +88,8 @@ feature alike. The number is what ties the branch back to the tracker:
 - `/gogogo:status` links each branch to its issue by that number;
 - `worktree_sweep.py` removes an issue's worktree once its pull request has
   merged or its issue is closed, and keeps any with uncommitted changes or
-  commits on no remote; dev runs it after each verified merge, and auto-dev
+  commits on no remote (it leaves the folder that batches are tested in alone);
+  dev runs it after each verified merge, and auto-dev
   at the start of each run. It also deletes a local branch whose merged pull
   request's head is exactly the branch's tip (never the base, the current
   branch, one checked out in a worktree, or a remote branch), and dev deletes
@@ -101,9 +104,11 @@ A branch whose name has no issue number is, to the process, work nobody owns.
 **Pushed early.** `/gogogo:auto-dev` pushes the branch as soon as it has its
 first commit, so the work survives a run that dies.
 
-**One issue at a time.** The loop does not keep several branches in flight.
-It finishes an issue (merged, or stopped and handed back), returns to the base
-and cuts the next.
+**One issue at a time, unless the profile says more.** With
+`auto_dev.builders` absent or 1, the loop does not keep several branches in
+flight. It finishes an issue (merged, or stopped and handed back), returns to
+the base and cuts the next. With 2 or more, see
+[Several issues at once](#several-issues-at-once).
 
 **A checkout of its own.** An unattended run with
 `integration.workspace = "checkout"` switches branches in the folder it runs
@@ -136,7 +141,9 @@ the other skills say in their own text what, if anything, they write.
 
 ## Before a PR merges
 
-Every issue goes through the same checks, in this order, before its merge:
+Every issue goes through the same checks, in this order, before its merge
+(where [several issues are built at once](#several-issues-at-once), the full
+lanes and the gates run once for a whole batch):
 
 1. **Tests.** The new regression test is seen failing first (stash the change,
    run the one test, see red, pop), then every lane in the profile passes.
@@ -258,6 +265,42 @@ and writes the `Ships-issue` link itself; the skills never write one around
 it. If the script does not run the test suite, the loop's own test step was
 the only thing between a broken suite and the base, and the profile should
 say so.
+
+## Several issues at once
+
+Off unless the profile sets `auto_dev.builders` to 2 or more (at most 8), with
+`integration.workspace = "worktree"` and `integration.strategy` `pr-squash` or
+`merge-script`. An unattended run then works like this:
+
+```
+ fix/42-… ─┐ built side by side,         ┌─ merge #42 ─┐
+ fix/57-… ─┼─► combined in ──► one full ─┼─ merge #57 ─┼─► base = what was tested?
+ fix/61-… ─┘   <repo>-wt-landing  suite  └─ merge #61 ─┘
+```
+
+1. **Build.** Each issue has its own worktree and its own builder, which runs
+   only the tests near its change. Two issues whose specs name the same file are
+   not built at the same time.
+2. **Combine.** The run takes whatever is finished, oldest first and at most
+   six, and never waits to fill a batch. `landing.py combine` merges the pushed
+   branches, one after another, in a worktree of its own beside the main one. A
+   branch that conflicts is left out and goes back to its builder.
+3. **Test once.** Every lane and gate runs on the combined files. If the base
+   or a branch moved meanwhile (`landing.py check`), they are combined and
+   tested again.
+4. **Merge each one separately**, by the repo's own strategy, with its own
+   commit, link, report and card move. `landing.py verify` then compares the
+   base's files with the tested ones. Commits cannot be compared: a squash
+   makes new ones.
+
+When the suite fails, only the failing tests are run again: on the base, then on
+each issue alone, then on the issues combined one more at a time. The issue that
+causes the failure goes back to its builder once, and to a person the second
+time; the rest are combined and tested again.
+
+The combined commits are never pushed or merged. They exist only to be tested.
+The full rules are in
+[`parallel.md`](../plugins/gogogo/skills/auto-dev/references/parallel.md).
 
 ## The squash commit carries the link
 

@@ -181,6 +181,17 @@ class Sweep(unittest.TestCase):
                                                 f"keep {bare_lock} (fix/15-w): locked"]))
         self.assertTrue(locked.exists())
 
+    def test_the_landing_worktree_is_neither_removed_nor_listed(self):
+        # gogogo#393 case 11: landing.py makes it and removes it.
+        landing = self.tmp / "clone-wt-landing"
+        self.git("worktree", "add", "-q", "--detach", str(landing), "main")
+        self.assertEqual(self.sweep("--apply"), (0, []))
+        self.assertTrue(landing.exists())
+        # Only that path: another repo's or issue's folder that ends the same way is judged as before.
+        other = self.worktree("fix/12-x", name="other-wt-landing")
+        self.assertEqual(self.sweep(fixture={"issue": {"12": {"state": "CLOSED", "comments": []}}}),
+                         (0, [f"remove {other} (fix/12-x): issue #12 closed"]))
+
     def test_7_the_main_worktree_and_the_current_one_are_never_listed(self):
         here = self.worktree("fix/12-x")
         other = self.worktree("fix/14-z")

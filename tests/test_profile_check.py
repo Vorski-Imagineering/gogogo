@@ -54,6 +54,9 @@ file = "docs/roadmap.md"
 coverage = "broad"
 attempts = 3
 
+[auto_dev]
+builders = 1
+
 [publish]
 private_names = ["acme-secret"]
 
@@ -404,6 +407,54 @@ class WrongValues(unittest.TestCase):
                 errors, warnings = pc.check(settings, sections, skill)
                 self.assertFalse([e for e in errors if "review.attempts" in e], skill)
                 self.assertFalse([w for w in warnings if "review.attempts" in w], skill)
+
+    def builders(self, value, skill="auto-dev", workspace="worktree", strategy="pr-squash"):
+        """The errors that name auto_dev.builders, for a profile with this value."""
+        settings, sections = parse()
+        settings["auto_dev"] = {"builders": value}
+        settings["integration"].update(workspace=workspace, strategy=strategy)
+        if workspace is None:
+            del settings["integration"]["workspace"]
+        errors, warnings = pc.check(settings, sections, skill)
+        self.assertFalse([w for w in warnings if "auto_dev" in w], warnings)
+        return [e for e in errors if e.startswith("auto_dev.builders: ")]
+
+    def test_builders_from_1_to_8(self):
+        # gogogo#393 case 10
+        for skill in (None, *pc.SKILLS):
+            for good in (1, 2, 8):
+                self.assertEqual(self.builders(good, skill), [], (good, skill))
+            for bad in (0, -1, 9):
+                self.assertEqual(self.builders(bad, skill), ["auto_dev.builders: must be from 1 to 8"], (bad, skill))
+            for bad in (True, "4"):
+                self.assertTrue(self.builders(bad, skill)[0].startswith("auto_dev.builders: expected int"), bad)
+        self.assertEqual(self.builders(2, strategy="merge-script"), [])
+
+    def test_several_builders_need_worktrees_and_a_strategy(self):
+        # gogogo#393 case 10
+        for skill in (None, "auto-dev"):
+            for workspace in ("checkout", None):
+                errors = self.builders(2, skill, workspace=workspace)
+                self.assertEqual(len(errors), 1)
+                self.assertIn("integration.workspace", errors[0])
+            errors = self.builders(2, skill, strategy="run-branch-pr")
+            self.assertEqual(len(errors), 1)
+            self.assertIn("integration.strategy", errors[0])
+        # One builder is today's loop, and a skill that is not the loop does not build several.
+        self.assertEqual(self.builders(1, workspace="checkout", strategy="run-branch-pr"), [])
+        self.assertEqual(self.builders(2, "dev", workspace="checkout"), [])
+
+    def test_builders_absent_is_quiet(self):
+        # gogogo#393 case 10: absent means 1, with no warning
+        settings, sections = parse()
+        settings.pop("auto_dev")
+        for skill in (None, *pc.SKILLS):
+            self.assertEqual(pc.check(settings, sections, skill), ([], []), skill)
+
+    def test_doc_and_checker_describe_builders_the_same(self):
+        doc = (PLUGIN / "references" / "profile-schema.md").read_text()
+        row = next(line for line in doc.splitlines() if line.startswith("| `auto_dev.builders` |"))
+        self.assertEqual(row.split("|")[4].strip(), pc.FIELDS["auto_dev.builders"][2])
 
     def test_independence_is_one_of_three(self):
         # gogogo#90: optional; absent means junior-dev.

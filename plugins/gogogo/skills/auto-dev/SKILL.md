@@ -6,7 +6,7 @@ description: Use when asked to work the ready queue autonomously — take each i
 # auto-dev: the ready queue, end to end
 
 Takes every issue in the profile's queue column and carries each one as far as
-the repo's merge path goes, **one at a time**. The per-issue craft (reading the
+the repo's merge path goes, **one at a time**, or several when the profile's `auto_dev.builders` is 2 or more: then read `references/parallel.md` in full before preflight. The per-issue craft (reading the
 report, finding the real cause, verifying, the hand-back comment) is in
 **`/gogogo:dev`**. Read it; this skill does not repeat it. What is here is the
 loop around it, and the places where running unattended changes what you must

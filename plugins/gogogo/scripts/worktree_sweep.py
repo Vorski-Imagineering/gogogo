@@ -33,8 +33,9 @@ A branch whose merged head is older than its tip, one with no merged pull
 request, and one whose lookup failed are not printed and not touched. Remote
 branches are never touched.
 
-A whole sweep leaves out the main worktree and the one holding the current
-directory without a word. `--only PATH` never ends silent: PATH that is the
+A whole sweep leaves out the main worktree, the one holding the current
+directory and the landing worktree (`<main worktree>-wt-landing`, which
+landing.py makes and removes) without a word. `--only PATH` never ends silent: PATH that is the
 main worktree prints `keep <path> (<branch>): the main worktree is never
 removed`; PATH holding the current directory prints `keep <path> (<branch>):
 the current directory is inside it; run this from <main worktree>`; PATH that
@@ -80,6 +81,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import profile_check  # noqa: E402
 from stranded_work import issue_in_branch, issue_view, pull_requests  # noqa: E402
+
+
+# The folder landing.py works in is the main worktree's path with this after it.
+LANDING = "-wt-landing"
 
 
 def git(*args):
@@ -256,7 +261,8 @@ def main(argv=None):
         print("worktree_sweep: cannot list the worktrees (git worktree list failed)", file=sys.stderr)
         return 2
     here = Path.cwd()
-    candidates = [t for t in trees[1:] if not _inside(here, t["path"])]
+    candidates = [t for t in trees[1:]
+                  if not _inside(here, t["path"]) and t["path"] != trees[0]["path"] + LANDING]
     if args.only:
         target = Path(args.only).resolve()
         named = [t for t in trees if Path(t["path"]).resolve() == target]

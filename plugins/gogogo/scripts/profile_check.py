@@ -117,6 +117,9 @@ FIELDS = {
     "review.attempts": (int, (), "Optional; absent means 3. Attempts a review finding gets before the issue stops "
                         "for a person; a whole number of 1 or more. An issue's review=until-clean authorisation "
                         "and an auto-dev run's --attempts take precedence."),
+    "auto_dev.builders": (int, (), "Optional; absent means 1. How many issues an unattended run builds at once. "
+                          "2 or more needs integration.workspace worktree and integration.strategy "
+                          "merge-script or pr-squash."),
     "independence": (str, (), "junior-dev / tech-lead / product-owner. Optional; absent means junior-dev. Which "
                      "decisions Claude asks about and which it takes itself; see docs/independence-mode.md."),
     "publish.private_names": (list, (), "Optional; absent means []. Extra names the name check removes before "
@@ -602,6 +605,15 @@ def check(settings, sections, skill=None, root=None):
     attempts, present = _lookup(settings, "review.attempts")
     if present and isinstance(attempts, int) and not isinstance(attempts, bool) and attempts < 1:
         errors.append("review.attempts: must be 1 or more")
+    builders, present = _lookup(settings, "auto_dev.builders")
+    if present and isinstance(builders, int) and not isinstance(builders, bool):
+        if not 1 <= builders <= 8:
+            errors.append("auto_dev.builders: must be from 1 to 8")
+        elif builders > 1 and LOOP in wanted:
+            if _lookup(settings, "integration.workspace")[0] != "worktree":
+                errors.append("auto_dev.builders: 2 or more needs integration.workspace = \"worktree\"")
+            if strategy not in ("merge-script", "pr-squash"):
+                errors.append("auto_dev.builders: 2 or more needs integration.strategy merge-script or pr-squash")
     if TEST in wanted or GUIDED in wanted:
         errors.extend(_check_auto_test(settings, sections))
     for path in DOCS_PATHS if DOCS in wanted else ():

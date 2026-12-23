@@ -129,6 +129,7 @@ no skill requires it; a skill that finds it uses it.
 | `notify` | str | optional | none / telegram. Optional; absent means telegram when this machine has credentials, else off. Credentials come from TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in the environment, the repo's git-ignored .claude/gogogo/notify.env, or the per-user notify.env, never the profile. |
 | `review.coverage` | str | optional | precise / broad / exhaustive. Optional; absent means broad. How wide a net the first review round casts; correction rounds are always precise. |
 | `review.attempts` | int | optional | Optional; absent means 3. Attempts a review finding gets before the issue stops for a person; a whole number of 1 or more. An issue's review=until-clean authorisation and an auto-dev run's --attempts take precedence. |
+| `auto_dev.builders` | int | optional | Optional; absent means 1. How many issues an unattended run builds at once. 2 or more needs integration.workspace worktree and integration.strategy merge-script or pr-squash. |
 | `independence` | str | optional | junior-dev / tech-lead / product-owner. Optional; absent means junior-dev. Which decisions Claude asks about and which it takes itself; see docs/independence-mode.md. |
 | `publish.private_names` | list | optional | Optional; absent means []. Extra names the name check removes before filing on gogogo's tracker. |
 | `auto_test.pass_column` | str | `auto-test`, `guided-review` | Column a card moves to on PASS. |
@@ -511,6 +512,26 @@ started with `--attempts <n>` uses `n` for every issue it takes.
 [review]
 coverage = "broad"
 attempts = 3
+```
+
+### Several builders
+
+`auto_dev.builders` sets how many issues an unattended `/gogogo:auto-dev` run
+builds at once, from 1 to 8. Absent means 1: one issue after another. With 2 or
+more, each issue is built in its own worktree and runs only the tests near its
+change; the run combines what is finished, at most six issues, tests that once
+and merges each issue on its own
+(`skills/auto-dev/references/parallel.md` in this plugin). It needs
+`integration.workspace` `worktree`, and `integration.strategy` `merge-script`
+or `pr-squash`. Four builders use a plan's limit about as fast as four sessions.
+
+```toml
+[integration]
+workspace = "worktree"
+strategy = "pr-squash"
+
+[auto_dev]
+builders = 4
 ```
 
 ### Independence
