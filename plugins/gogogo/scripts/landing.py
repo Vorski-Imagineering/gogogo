@@ -148,7 +148,8 @@ def combine(base, issues):
             included.append({"issue": number, "branch": branch, "commit": sha})
             print(f"in #{number} {branch} {sha[:7]}")
             continue
-        files = names("--diff-filter=U", cwd=path)
+        # Some conflicts (a folder renamed two ways) mark no file; what the stopped merge staged names them.
+        files = names("--diff-filter=U", cwd=path) or names("HEAD", cwd=path)
         if not files:
             raise Refused(f"#{number} {branch} did not merge: {(out.stderr or out.stdout).strip()}")
         git("merge", "--abort", cwd=path)

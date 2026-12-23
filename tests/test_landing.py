@@ -172,6 +172,24 @@ class Landing(unittest.TestCase):
         self.assertEqual(self.git("status", "--porcelain", cwd=self.path), "")
         self.assertEqual([i["issue"] for i in json.loads(self.state.read_text())["issues"]], [1, 3])
 
+    def test_a_conflict_git_marks_on_no_file_is_left_out_too(self):
+        # A folder one branch split in two, where another adds a file: `git diff --diff-filter=U` lists nothing.
+        (self.clone / "z").mkdir()
+        self.commit("main", {"z/f1": "one\n" * 9, "z/f2": "two\n" * 9})
+        self.git("switch", "-q", "-c", "fix/5-split")
+        for folder, name in (("x", "f1"), ("y", "f2")):
+            (self.clone / folder).mkdir()
+            self.git("mv", f"z/{name}", f"{folder}/{name}")
+        self.git("commit", "-q", "-m", "split")
+        self.git("push", "-q", "origin", "fix/5-split")
+        self.git("switch", "-q", "main")
+        self.commit("fix/6-adds", {"z/n": "new\n"})
+        out = self.combine("5=fix/5-split", "6=fix/6-adds", C)
+        self.assertEqual(out.returncode, 0, out)
+        self.assertIn("left out #6 fix/6-adds: conflicts in z/n\n", out.stdout)
+        self.assertEqual(self.git("status", "--porcelain", cwd=self.path), "")
+        self.assertTrue((self.path / "c.txt").exists())
+
     def test_a_conflict_in_a_name_that_is_not_utf8_is_left_out_too(self):
         name = os.fsdecode(b"caf\xe9")
         self.commit("fix/1-a", {name: "one\n"})
