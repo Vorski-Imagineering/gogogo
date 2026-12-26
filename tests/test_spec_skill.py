@@ -517,6 +517,29 @@ class SignOff(unittest.TestCase):
         self.assertNotIn("references/", self.text)
 
 
+class EarlierDecision(unittest.TestCase):
+    """gogogo#400: a dated answer already on record is used, not asked for again."""
+
+    HEADING = "## Before asking: a decision already made"
+
+    def setUp(self):
+        self.text = (SKILL.parent / "references" / "approval-questions.md").read_text(encoding="utf-8")
+
+    def test_the_search_comes_before_the_question(self):
+        self.assertIn(self.HEADING, self.text)
+        self.assertLess(self.text.index(self.HEADING), self.text.index("\n## Asking\n"))
+        self.assertLess(self.text.index("\n## Asking\n"), self.text.index("\n1. **"))
+        part = "\n".join(section(self.text, self.HEADING))
+        for name in ("git grep", "gh search issues", "git log --since", "Decided earlier:"):
+            self.assertIn(name, part)
+
+    def test_an_agent_never_approves_for_a_person(self):
+        self.assertIn(self.HEADING, self.text)
+        part = "\n".join(section(self.text, self.HEADING))
+        self.assertIn("Decided without asking", part)
+        self.assertIn("two-licence", part)
+
+
 class ShipWait(unittest.TestCase):
     """gogogo#238: "must not merge before X ships" is a marked Blocked-by ref, never a gate."""
 

@@ -36,7 +36,10 @@ more.
 
 - **Approvals are always asked.** No level lets Claude approve its own change
   to anything on the repo's ask-before-changing list, or apply a change to a
-  shared environment.
+  shared environment. An approval you already gave, dated and in the repo's
+  documents or issues, is used again when nothing it rests on has changed,
+  except for applying a change to a shared environment, which is asked each
+  time.
 - **A difference from a mock you chose is always asked.** When you picked a
   design from mock-ups, every visible way the plan differs from it is shown to
   you as an "as built" picture beside the mock, in one question after the

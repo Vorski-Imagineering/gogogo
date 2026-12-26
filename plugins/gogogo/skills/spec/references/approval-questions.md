@@ -6,6 +6,38 @@ A person who approves only the change as described is surprised later by what
 it does at its edges, or by what it leaves as it was. The question says both
 before they answer.
 
+## Before asking: a decision already made
+
+Once per approval question, before it is put to anyone:
+
+- **Check its premise.** Every fact the question rests on (what the code does,
+  what cannot be done) was read in this run at a `file:line`. A question whose
+  premise is wrong is not asked.
+- **Search.** Take two or three words of the change:
+  `git grep -n -i -E '<word>|<word>' -- '*.md'` in the checkout, and
+  `gh search issues --repo <tracker.issues_repo> --match body '<words>' --limit 20 --json number,title,url`,
+  then read the `## Approvals` table of each issue that fits. A search that
+  fails is said in the reply, and the question is asked.
+- **What counts.** A person's own answer with its date: an Approvals row whose
+  Chosen approves or refuses, or a dated line in a doc that says a person
+  decided it. An agent's statement, a *Decided without asking* bullet, a "Post
+  first" row and an undated line never count. The newest decision wins.
+- **It settles the question** only when it is about the same change to the same
+  thing, it covers this question's edge cases, and
+  `git log --since=<its date> --oneline -- <the files it is about>` shows
+  nothing that changes what it rested on.
+- **Settled: do not ask.** Write it as the Approvals row: its own date, the
+  question as it was put then, with `Decided earlier: <link or path>` at the
+  end of that cell, its Chosen and its Rejected. It licenses the Hard Stop it
+  approved. A refusal settles too: the design follows it. The reply after
+  posting names each row taken this way, so the person can overturn it.
+- **Not settled:** ask, and open the question with what was decided, when, and
+  what is different now.
+
+The apply row of a two-licence change is always asked.
+
+## Asking
+
 1. **When.** A question that asks for an approval: a Hard Stop row, or the
    apply row of a two-licence change. Product and engineering questions, and
    the menu after a declined question, carry no list.
