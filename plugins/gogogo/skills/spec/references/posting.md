@@ -248,7 +248,9 @@ order, checking each step before starting the next:
    when:
 
    - the check's last line (step 4) is `label: withhold (<reason>)`; say the
-     reason;
+     reason. When the reason is `no file changes` and the issue already carries
+     the label from an earlier spec, remove it
+     (`gh issue edit <N> --remove-label "<ready_marker>"`), so no run takes it;
    - the Hard-stop verdict has a **yes** that no Approvals row approves. The
      spec is a proposal waiting at a gate; label it once the user approves and
      you have added the row;
