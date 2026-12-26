@@ -18,18 +18,18 @@ Once per approval question, before it is put to anyone:
   (`<base>` is `integration.base`, else the default branch), and
   `gh search issues --repo <tracker.issues_repo> --match body <word> <word> --limit 100 --json number,title,url`
   (each word on its own: quoted together they match only as a phrase; 100
-  results means some were cut off, so add a word and search again),
+  results means some were cut off, so read those and also search with a word
+  added),
   then read the `## Approvals` table of each issue that fits. A search that
   fails is said in the reply, and the question is asked. Finding nothing is
   not a failure.
 - **What counts.** A person's own answer with its date: an Approvals row whose
-  Chosen approves or refuses, in an issue whose text was last edited by someone
-  with write access, or a dated line in a doc that says a person decided it.
+  Chosen approves or refuses, put in the issue by someone with write
+  access, or a dated line in a doc that says a person decided it.
   An agent's statement, a *Decided without asking* bullet, a
   `delegated —` row, a "Post first" row and an undated line never count. The
-  newest decision wins. The last editor is `editor`, or `author` when it is
-  null, from
-  `gh api graphql -f query='{repository(owner:"<owner>",name:"<name>"){issue(number:<n>){author{login} editor{login}}}}'`;
+  newest decision wins. Who put the row in is what this prints:
+  `gh api graphql -f query='{repository(owner:"<owner>",name:"<name>"){issue(number:<n>){author{login} userContentEdits(first:100){nodes{editor{login} diff}}}}}' -q '.data.repository.issue | ([.userContentEdits.nodes[] | select((.diff // "") | contains("<the row, from its date to its first few words>"))] | last | .editor.login) // .author.login'`;
   write access is `admin`, `maintain` or `write` from
   `gh api repos/<tracker.issues_repo>/collaborators/<login>/permission -q .permission`.
 - **It settles the question** only when it is about the same change to the same
