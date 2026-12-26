@@ -63,16 +63,41 @@ What each fix involves:
     decision, never the skill's, so if the repo has none, do not write any.
     Look instead for the nearest list it already has of what an agent must
     ask about first (a section on what stays with the person, what to ask
-    before, what never to do). Then put two things to the user together:
-    - use that list as an interim `hard_stops.source`, with its items word
-      for word;
-    - file an issue in the repo recommending it define its own
-      `## Hard Stops` section, naming the kinds of change that cost most
-      there (what reaches every user, security, identity, data).
+    before, what never to do). If the repo has no such list either,
+    **stop and ask**. With one, explain it in plain words before asking
+    anything, in this order:
+    1. What a hard stop is: a kind of change an agent must bring to a person
+       before making it. An unattended run that meets one without the
+       person's written approval stops that issue and hands it back.
+    2. The candidate: the list's section and its items, word for word, as
+       candidates the repo's owner has not approved as Hard Stops.
+    3. What adopting it changes: from the next run, each item is a stop for
+       every gogogo skill in this repo.
 
-    With a yes to both, file the issue, use the interim list, and name the
-    issue in the draft and the commit. If the repo has no such list either,
-    **stop and ask**.
+    Then ask once with `AskUserQuestion`, opening with the real case (this
+    repo has no Hard Stops section, but its `<section>` lists what agents
+    must ask about), then the three lines of `references/decision-questions.md`
+    (its run time is none), and three options, each saying what changes:
+    - `Adopt it for now`: use the list as the interim `hard_stops.source`,
+      its items word for word, and file an issue in the repo recommending it
+      define its own `## Hard Stops` section, naming the kinds of change that
+      cost most there (what reaches every user, security, identity, data).
+      The issue exists because the list was written for another purpose and
+      the owner has not chosen it as the Hard Stop policy. Name the issue in
+      the draft and the commit.
+    - `Use it as a draft`: adopt nothing. Print the list as a `## Hard Stops`
+      section the owner can edit and commit, and write no `hard_stops`
+      setting.
+    - `Decide later`: adopt nothing and write no `hard_stops` setting.
+
+    After either of the last two, go on with the rest of the draft and say
+    plainly that the profile is not complete: every gogogo skill stops on the
+    missing `hard_stops.source` until the owner sets it, so nothing runs by
+    accident. When the repo has no tracker yet, the issue of `Adopt it for now`
+    cannot be filed: say so in the question, and file it right after the
+    `tracker` setting below is set, in the same run. A run that ends first
+    prints the issue's text in its closing report, with "file this once a
+    tracker exists".
   - `lanes`: the test commands the repo actually uses (`package.json`
     scripts, `Makefile`, the CI workflow, `CLAUDE.md`).
   - `environments` and `stages`: where code runs before and after a merge, and

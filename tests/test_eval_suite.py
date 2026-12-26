@@ -54,7 +54,7 @@ CASES = {
     "dev-suspected-fault", "dev-takes-card-at-start", "auto-dev-fault-in-close-report", "auto-dev-stale-plugin-reported", "auto-dev-parks-blocked-at-close", "human-help-parks-blocked-skip", "human-help-third-attempt-asks", "spec-ready-skip-moves-card", "human-help-back-to-new", "spec-search-not-left-to-build", "spec-new-comment-stops-posting",
     "wrap-up-fault-goes-upstream",
     "setup-connected-message", "setup-leaves-out-plugin-steps",
-    "setup-machine-has-bot",
+    "setup-machine-has-bot", "setup-hard-stops-candidate-three-choices",
     "idea-files-upstream-checked",
     "idea-keeps-a-committed-link-path",
     "auto-dev-sends-event-json",

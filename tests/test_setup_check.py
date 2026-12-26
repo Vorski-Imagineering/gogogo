@@ -436,6 +436,26 @@ class ReleaseShape(unittest.TestCase):
         self.assertIn("Left out", draft)
 
 
+class HardStopsCandidate(unittest.TestCase):
+    """The hard_stops bullet explains a candidate list and offers three choices (gogogo#376)."""
+
+    def bullet(self):
+        text = (ROOT / "plugins" / "gogogo" / "skills" / "setup" / "SKILL.md").read_text(encoding="utf-8")
+        start = text.index("`hard_stops`: the repo's own")
+        return text[start:text.index("`lanes`:", start)]
+
+    def test_offers_three_choices(self):
+        bullet = self.bullet()
+        for name in ("`AskUserQuestion`", "`Adopt it for now`", "`Use it as a draft`", "`Decide later`"):
+            self.assertIn(name, bullet)
+
+    def test_names_the_decision_lines_and_the_setting(self):
+        bullet = self.bullet()
+        for name in ("`references/decision-questions.md`", "`hard_stops.source`"):
+            self.assertIn(name, bullet)
+        self.assertTrue((ROOT / "plugins" / "gogogo" / "references" / "decision-questions.md").is_file())
+
+
 class Audit(unittest.TestCase):
     def test_old_marketplace_name_warns(self):
         rep = sc.Report()
