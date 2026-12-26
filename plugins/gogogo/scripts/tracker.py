@@ -363,6 +363,8 @@ def resolve_option(meta: dict, name: str) -> str:
 # list — the whole board, or nothing
 # --------------------------------------------------------------------------
 
+# GitHub allows an issue at most 50 links of each kind (blocked by, blocking), so
+# `first: 50` always reads the whole list, here and in the two issue queries below.
 ITEMS_QUERY = """
 query($org: String!, $number: Int!, $size: Int!, $after: String) {
   repositoryOwner(login: $org) {
@@ -381,9 +383,9 @@ query($org: String!, $number: Int!, $size: Int!, $after: String) {
               number title state stateReason url
               repository { nameWithOwner }
               assignees(first: 10) { nodes { login } }
-              labels(first: 20) { totalCount nodes { name } }
-              blockedBy(first: 20) { totalCount nodes { number state stateReason repository { nameWithOwner } } }
-              blocking(first: 20) { totalCount nodes { number state repository { nameWithOwner } } }
+              labels(first: 100) { totalCount nodes { name } }
+              blockedBy(first: 50) { totalCount nodes { number state stateReason repository { nameWithOwner } } }
+              blocking(first: 50) { totalCount nodes { number state repository { nameWithOwner } } }
             }
             ... on PullRequest {
               number title state url
@@ -603,9 +605,9 @@ query($owner: String!, $name: String!, $size: Int!, $after: String) {
         number title state url
         repository { nameWithOwner }
         assignees(first: 10) { nodes { login } }
-        labels(first: 20) { totalCount nodes { name } }
-        blockedBy(first: 20) { totalCount nodes { number state stateReason repository { nameWithOwner } } }
-        blocking(first: 20) { totalCount nodes { number state repository { nameWithOwner } } }
+        labels(first: 100) { totalCount nodes { name } }
+        blockedBy(first: 50) { totalCount nodes { number state stateReason repository { nameWithOwner } } }
+        blocking(first: 50) { totalCount nodes { number state repository { nameWithOwner } } }
         projectItems(first: 10, includeArchived: true) {
           totalCount
           nodes {
@@ -842,8 +844,8 @@ query($owner: String!, $name: String!, $number: Int!) {
       title
       url
       state
-      blockedBy(first: 20) { totalCount nodes { number state stateReason repository { nameWithOwner } } }
-      blocking(first: 20) { totalCount nodes { number state repository { nameWithOwner } } }
+      blockedBy(first: 50) { totalCount nodes { number state stateReason repository { nameWithOwner } } }
+      blocking(first: 50) { totalCount nodes { number state repository { nameWithOwner } } }
       projectItems(first: 20, includeArchived: true) {
         nodes {
           id

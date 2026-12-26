@@ -1388,6 +1388,13 @@ class BlockedByLinks(unittest.TestCase):
         self.assertEqual((plain["blocked_by"], plain["blocking"]), ([], []))
         self.assertEqual(board.flatten({"id": "X", "type": "ISSUE", "content": None})["blocked_by"], [])
 
+    def test_every_link_of_a_card_with_more_than_twenty_is_kept_in_order(self):
+        blockers, waiting = list(range(100, 100 + 30)), list(range(200, 200 + 25))
+        flat = board.flatten(linked(11, "go-live", "Dev Priority",
+                                    blocked_by=[(n, "OPEN", None, None) for n in blockers], blocking=waiting))
+        self.assertEqual([b["number"] for b in flat["blocked_by"]], blockers)
+        self.assertEqual([b["number"] for b in flat["blocking"]], waiting)
+
     def test_a_truncated_link_list_refuses_the_read(self):
         item = linked(11, "go-live", "Dev Priority", blocked_by=[(1, "OPEN", None, None), (2, "OPEN", None, None)])
         item["content"]["blockedBy"]["totalCount"] = 3
@@ -1448,9 +1455,13 @@ class BlockedByLinks(unittest.TestCase):
 
     def test_every_issue_query_asks_for_both_links_with_their_counts(self):
         for query in (board.ITEMS_QUERY, board.REPO_ISSUE_CARDS_QUERY, board.ISSUE_ITEMS_QUERY):
-            self.assertIn("blockedBy(first: 20) { totalCount", query)
-            self.assertIn("blocking(first: 20) { totalCount", query)
+            self.assertIn("blockedBy(first: 50) { totalCount", query)
+            self.assertIn("blocking(first: 50) { totalCount", query)
             self.assertIn("stateReason repository { nameWithOwner }", query)
+
+    def test_both_board_queries_ask_for_a_hundred_labels_with_their_count(self):
+        for query in (board.ITEMS_QUERY, board.REPO_ISSUE_CARDS_QUERY):
+            self.assertIn("labels(first: 100) { totalCount", query)
 
     def test_the_issue_side_cards_carry_the_links(self):
         node = issue_node(7, "seen", "Dev Priority")
