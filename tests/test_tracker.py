@@ -1389,7 +1389,7 @@ class BlockedByLinks(unittest.TestCase):
         self.assertEqual(board.flatten({"id": "X", "type": "ISSUE", "content": None})["blocked_by"], [])
 
     def test_every_link_of_a_card_with_more_than_twenty_is_kept_in_order(self):
-        blockers, waiting = list(range(101, 131)), list(range(201, 226))
+        blockers, waiting = list(range(100, 100 + 30)), list(range(200, 200 + 25))
         flat = board.flatten(linked(11, "go-live", "Dev Priority",
                                     blocked_by=[(n, "OPEN", None, None) for n in blockers], blocking=waiting))
         self.assertEqual([b["number"] for b in flat["blocked_by"]], blockers)
