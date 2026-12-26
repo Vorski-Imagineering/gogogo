@@ -207,7 +207,8 @@ order, checking each step before starting the next:
       changed, commented on or left.
 5. `gh issue edit <N> --body-file <composed file>`.
 6. **Re-read the description** and confirm both the report and the spec are
-   there.
+   there. When both file groups say `none` and the issue still carries the ready
+   label from an earlier version, remove it: `gh issue edit <N> --remove-label "<ready_marker>"`.
 7. **Set the blocked-by links.** A ref on the spec's `**Blocked by:**` line
    is marked `(shipped)`, such as
    `**Blocked by:** example-org/client-repo#5 (shipped)`, only when the
@@ -248,9 +249,7 @@ order, checking each step before starting the next:
    when:
 
    - the check's last line (step 4) is `label: withhold (<reason>)`; say the
-     reason. When the reason is `no file changes` and the issue already carries
-     the label from an earlier spec, remove it
-     (`gh issue edit <N> --remove-label "<ready_marker>"`), so no run takes it;
+     reason;
    - the Hard-stop verdict has a **yes** that no Approvals row approves. The
      spec is a proposal waiting at a gate; label it once the user approves and
      you have added the row;
