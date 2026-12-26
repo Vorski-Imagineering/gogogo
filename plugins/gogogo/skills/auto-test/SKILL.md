@@ -425,7 +425,7 @@ cleanup, write no verdict for it) when:
 - Load the `claude-in-chrome` tools in one `ToolSearch` call before preflight
   step 4: `tabs_context_mcp`, `tabs_create_mcp`, `navigate`, `computer`,
   `read_page`, `find`, `get_page_text`, `read_console_messages`,
-  `read_network_requests` and `gif_creator`, each prefixed
+  `read_network_requests`, `javascript_tool` and `gif_creator`, each prefixed
   `mcp__claude-in-chrome__`.
 - `model: opus` holds only for the turn that invoked this skill. A run that
   carries on after a user reply is back on the session's model: check the
