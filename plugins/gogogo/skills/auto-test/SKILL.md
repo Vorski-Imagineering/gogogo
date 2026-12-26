@@ -301,8 +301,10 @@ rule. `## Test data` → *Never call* is absolute, on every lane.
 | a criterion observably wrong after a hard reload | FAIL |
 | a browser extension or tab that stops responding | stop the run |
 
-**A FAIL needs the failure reproduced once on a hard-reloaded page.** An issue
-with several criteria is FAIL if any fails, and the comment lists what passed.
+**A FAIL needs the failure reproduced once on a hard-reloaded page.** A failure
+seen only in a screenshot also follows
+`${CLAUDE_PLUGIN_ROOT}/references/settled-page.md` first. An issue with several
+criteria is FAIL if any fails, and the comment lists what passed.
 
 ## Clean up
 
@@ -423,7 +425,7 @@ cleanup, write no verdict for it) when:
 - Load the `claude-in-chrome` tools in one `ToolSearch` call before preflight
   step 4: `tabs_context_mcp`, `tabs_create_mcp`, `navigate`, `computer`,
   `read_page`, `find`, `get_page_text`, `read_console_messages`,
-  `read_network_requests` and `gif_creator`, each prefixed
+  `read_network_requests`, `javascript_tool` and `gif_creator`, each prefixed
   `mcp__claude-in-chrome__`.
 - `model: opus` holds only for the turn that invoked this skill. A run that
   carries on after a user reply is back on the session's model: check the

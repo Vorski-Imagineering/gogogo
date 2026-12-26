@@ -71,6 +71,15 @@ class Skill(unittest.TestCase):
         for setting in sorted(named):
             self.assertIn(setting, pc.FIELDS, setting)
 
+    def test_names_the_settled_page_rules(self):
+        # gogogo#401: the skill that posts a FAIL in public left out of the second look
+        self.assertIn("${CLAUDE_PLUGIN_ROOT}/references/settled-page.md", skill_text())
+        self.assertTrue((PLUGIN / "references" / "settled-page.md").is_file())
+
+    def test_loads_the_tool_the_settled_page_rules_run_a_line_with(self):
+        # gogogo#401: told to run a line in the page with no loaded tool that can
+        self.assertIn("`javascript_tool`", skill_text().split("## Claude-specific")[1])
+
     def test_no_project_names(self):
         for path in (SKILL, SCRIPT):
             self.assertIsNone(re.search(PROJECT_NAMES, path.read_text(encoding="utf-8"), re.I), path)
