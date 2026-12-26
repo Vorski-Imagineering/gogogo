@@ -37,6 +37,9 @@ At the end the script writes everything at once and prints only the names.
   `uname` does not print `Darwin`, say so before step 1 and ask for a terminal
   on the person's Mac, with `--remote` when the file is on the other machine.
   Never fall back to asking for the value.
+- **On another system, the steps below run from the Mac.** The script, the
+  spec and the terminal tab are all on the machine Claude runs on, so ask the
+  person to start Claude on the Mac and use this skill from there.
 - **Ask every decision once, up front, in one short message**: which repos,
   which permissions, token type, expiry, which project. Only what the
   project and the person's words don't already answer. Then the steps carry
