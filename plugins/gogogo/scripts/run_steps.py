@@ -343,11 +343,34 @@ def read_meta(path):
     return meta if isinstance(meta, dict) else {}
 
 
+def newest_time(path):
+    """The latest time among the file's lines, or the earliest possible one when none can be read."""
+    newest = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            for raw in handle:
+                try:
+                    record = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(record, dict):
+                    newest = max(newest, line_time(record) or newest)
+    except OSError:  # the other copy may open
+        pass
+    return newest
+
+
 def session_files(sessions, config_dir):
-    """(path, is the session's own file) for each file of the sessions, their own files first."""
+    """(path, is the session's own file) for each file of the sessions, their own files first.
+
+    Of a session's copies in two project folders, the one with the newest entry is read.
+    """
     own, agents = [], []
     for session in sessions:
-        for path in glob.glob(f"{glob.escape(str(config_dir))}/projects/*/{glob.escape(session)}.jsonl")[:1]:
+        copies = sorted(glob.glob(f"{glob.escape(str(config_dir))}/projects/*/{glob.escape(session)}.jsonl"))
+        if len(copies) > 1:
+            copies = [max(copies, key=newest_time)]  # the first by path of those that end together
+        for path in copies:
             own.append((path, True))
             agents += [(p, False) for p in sorted(glob.glob(f"{glob.escape(path[:-len('.jsonl')])}/subagents/**/*.jsonl",
                                                             recursive=True))]

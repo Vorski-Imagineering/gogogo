@@ -39,8 +39,8 @@ def stamp(seconds):
 class SessionFile:
     """Writes a session's lines the way Claude Code does; `agent` names a subagent's file."""
 
-    def __init__(self, config, session=SESSION, agent=None, meta=None, branch="main"):
-        folder = Path(config) / "projects" / "-some-repo"
+    def __init__(self, config, session=SESSION, agent=None, meta=None, branch="main", project="-some-repo"):
+        folder = Path(config) / "projects" / project
         self.path = folder / session / "subagents" / f"{agent}.jsonl" if agent else folder / f"{session}.jsonl"
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.branch = branch
@@ -625,6 +625,66 @@ class TestParts(StepsCase):
         (copy / f"{SESSION}.jsonl").write_text("{broken\n")
         found = self.read(sessions=(SESSION, "other"))
         self.assertEqual((len(found["steps"]), found["transcripts"]), (4, 4))
+
+
+class TestTwoCopies(StepsCase):
+    """A session with a file in two project folders; each test sets the order glob names them in."""
+
+    def in_both_orders(self, read, want):
+        real = run_steps.glob.glob
+        for backwards in (False, True):
+            def ordered(*args, **kwargs):
+                return sorted(real(*args, **kwargs), reverse=backwards)
+            with self.subTest(backwards=backwards), unittest.mock.patch.object(run_steps.glob, "glob", ordered):
+                self.assertEqual(read(), want)
+
+    def counts(self, *sessions):
+        found = self.read(sessions=sessions)
+        return len(found["steps"]), found["transcripts"]
+
+    def test_the_copy_with_the_newest_entry_is_read_wherever_it_is(self):
+        for session, newer, older in (("s1", "-a", "-b"), ("s2", "-b", "-a")):
+            # The newest entry is not the last line, and lines with no time come before and after it.
+            self.file(session=session, project=newer).raw("{broken").raw("[1]").bash(1, 2, FULL).bash(
+                50, 60, FULL).say(3, "x").raw('{"type":"mode"}')
+            with open(self.file(session=session, project=older).bash(1, 40, FULL).path, "ab") as handle:
+                handle.write(b"\xff\n" * 50)
+            self.in_both_orders(lambda: self.counts(session), (2, 1))
+
+    def test_copies_that_end_together_or_hold_no_time_give_the_first_by_path(self):
+        for session, line in (("s1", {"timestamp": stamp(9)}), ("s2", {})):
+            first, _ = [self.file(session=session, project=project).raw(json.dumps(line)).path
+                        for project in ("-a", "-b")]
+            self.in_both_orders(lambda: run_steps.session_files([session], self.config), [(str(first), True)])
+
+    def test_only_the_read_copys_subagents_are_read(self):
+        for session, newer, older in (("s1", "-a", "-b"), ("s2", "-b", "-a")):
+            paths = [self.file(session=session, project=newer).say(9, "x").path,
+                     self.file(session=session, project=newer, agent="agent-a").say(2, "x").path]
+            self.file(session=session, project=older).say(5, "x")
+            self.file(session=session, project=older, agent="agent-b").say(20, "x")
+            self.in_both_orders(lambda: run_steps.session_files([session], self.config),
+                                [(str(paths[0]), True), (str(paths[1]), False)])
+
+    def test_a_broken_copy_is_passed_over_in_both_orders(self):
+        self.file().bash(1, 2, FULL)
+        self.file(agent="agent-a").bash(3, 4, FULL)
+        self.file(session="other").bash(5, 6, FULL)
+        self.file(session="other", agent="agent-a").bash(7, 8, FULL)
+        self.file(project="-another").raw("{broken")
+        self.in_both_orders(lambda: self.counts(SESSION, "other"), (4, 4))
+
+    def test_a_copy_that_cannot_be_opened_is_passed_over(self):
+        path = self.file(project="-b").bash(1, 2, FULL).path
+        gone = self.config / "projects" / "-a" / path.name
+        gone.parent.mkdir()
+        gone.symlink_to("nowhere")
+        self.in_both_orders(lambda: self.counts(SESSION), (1, 1))
+
+    def test_a_session_with_one_file_is_not_read_for_its_times(self):
+        path = self.file().say(1, "x").path
+        with unittest.mock.patch.object(run_steps, "newest_time", side_effect=AssertionError):
+            self.assertEqual(run_steps.session_files([SESSION], self.config), [(str(path), True)])
 
 
 class TestUnion(unittest.TestCase):
