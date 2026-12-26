@@ -126,6 +126,7 @@ EVENTS = {
     "issue_started": {"event": "issue_started", "issue": 7, "title": "Fix it"},
     "issue_merged": {"event": "issue_merged", "issue": 7, "title": "Fix it", "sha": "abc1234", "column": "Released"},
     "needs_you": {"event": "needs_you", "issue": 7, "title": "Fix it", "reason": "decide", "column": "Human!Help!"},
+    "run_stopped": {"event": "run_stopped", "host": "box", "session": "s-1", "reason": "sign in"},
     "run_closed": {"event": "run_closed", "merged": 2, "need_you": 1, "skipped": 0},
     "deployed": {"event": "deployed", "tag": "deploy-9", "environment": "production",
                  "issues": [{"repo": "o/issues", "issue": 7, "title": "Fix it"},
@@ -166,7 +167,7 @@ class Events(Case):
 
     def test_1_each_event_renders_html_and_plain(self):
         marks = {"run_started": "▶️", "issue_skipped": "🆘", "issue_started": "🟡", "issue_merged": "🟢",
-                 "needs_you": "🆘", "run_closed": "🏁", "deployed": "🚀", "connected": "✅"}
+                 "needs_you": "🆘", "run_stopped": "🆘", "run_closed": "🏁", "deployed": "🚀", "connected": "✅"}
         for name in EVENTS:
             html, plain = self.render(name, "SUMMARY" if name in ("run_started", "run_closed") else None)
             self.assertIn("<b>code</b>", html, name)
@@ -385,6 +386,28 @@ class Events(Case):
         with mock.patch.object(notify, "board_summary", side_effect=AssertionError("read the board")):
             self.send(EVENTS["issue_merged"], board=board)
         self.assertEqual(self.urlopen.call_count, 1)
+
+    def test_a_stopped_run_never_reads_the_board(self):
+        """Guards a stop that waits on the board that stopped it (gogogo#403 case 5)."""
+        self.write_creds()
+        self.urlopen.return_value = ok({"message_id": 1})
+        with mock.patch.object(notify, "board_summary", return_value="board: could not be read") as read:
+            code, out, _ = self.send(EVENTS["run_stopped"], board=None)
+        self.assertEqual((code, out.strip()), (0, "sent"))
+        read.assert_not_called()
+        self.assertEqual(self.urlopen.call_count, 1)
+
+    def test_a_stopped_run_with_no_host_or_reason_sends_nothing(self):
+        """Guards a message with no reason or place; no session is accepted (gogogo#403 case 4)."""
+        self.write_creds()
+        self.urlopen.return_value = ok({"message_id": 1})
+        for field in ("host", "reason"):
+            code, _, err = self.send({k: v for k, v in EVENTS["run_stopped"].items() if k != field})
+            self.assertEqual(code, 2, field)
+            self.assertIn(f"missing {field}. run_stopped takes host (str), session (str, optional), reason (str)", err)
+        self.urlopen.assert_not_called()
+        code, _, _ = self.send({k: v for k, v in EVENTS["run_stopped"].items() if k != "session"})
+        self.assertEqual((code, self.urlopen.call_count), (0, 1))
 
     def test_8_a_missing_setting_leaves_its_count_out(self):
         settings = {"tracker": {"queue": "Dev Ready"}}
@@ -889,6 +912,8 @@ RENDERED = {
                      "🟢 code #7 merged (abc1234) → Released\nFix it"),
     "needs_you": (f"🆘 <b>code</b> {LINK7} needs you → Human!Help!: decide\nFix it",
                   "🆘 code #7 needs you → Human!Help!: decide\nFix it"),
+    "run_stopped": ("🆘 <b>code</b> auto-dev: run stopped, it needs you: sign in\nAnswer on box, in session s-1",
+                    "🆘 code auto-dev: run stopped, it needs you: sign in\nAnswer on box, in session s-1"),
     "run_closed": ("S\n🏁 <b>code</b> auto-dev: run closed: 2 merged, 1 need you, 0 skipped",
                    "S\n🏁 code auto-dev: run closed: 2 merged, 1 need you, 0 skipped"),
     "deployed": (f"🚀 <b>code</b> deployed deploy-9 to production\n• {LINK7} Fix it\n"
@@ -901,9 +926,14 @@ RENDERED = {
                   "✅ code is connected on box for every repo on this machine. auto-dev runs there will report "
                   "here: when a run starts and ends, and when each issue starts, is skipped, merges or needs you."),
 }
+NO_SESSION = ("🆘 <b>code</b> auto-dev: run stopped, it needs you: sign in\nAnswer on box, in the run's session",
+              "🆘 code auto-dev: run stopped, it needs you: sign in\nAnswer on box, in the run's session")
 MORE = {
     "skipped, no column or title": ({"event": "issue_skipped", "issue": 7, "reason": "lint"},
                                     (f"⛔ <b>code</b> {LINK7} skipped: lint", "⛔ code #7 skipped: lint")),
+    "run stopped, no session": ({"event": "run_stopped", "host": "box", "reason": "sign in"}, NO_SESSION),
+    "run stopped, empty session": ({"event": "run_stopped", "host": "box", "session": "", "reason": "sign in"},
+                                   NO_SESSION),
     "deployed, unavailable": ({"event": "deployed", "tag": "deploy-9", "unavailable": True},
                               ("🚀 <b>code</b> deployed deploy-9 (issue list unavailable)",
                                "🚀 code deployed deploy-9 (issue list unavailable)")),
@@ -941,18 +971,27 @@ class Exact(Case):
         self.assertEqual(html.splitlines()[0], f"⛔ <b>code</b> {LINK7} needs you → A&amp;B: x &lt; y")
         self.assertEqual(plain.splitlines()[0], "⛔ code #7 needs you → A&B: x < y")
 
+    def test_a_stopped_run_escapes_its_host_session_and_reason(self):
+        """Guards a stop's message Telegram refuses as bad HTML (gogogo#403 case 3)."""
+        event = {"event": "run_stopped", "host": "h<1>", "session": "s&1", "reason": "a <b> & c"}
+        html, plain = notify.render(notify.parse_event(json.dumps(event)), self.settings(), None)
+        self.assertEqual(html, "🆘 <b>code</b> auto-dev: run stopped, it needs you: a &lt;b&gt; &amp; c\n"
+                               "Answer on h&lt;1&gt;, in session s&amp;1")
+        self.assertEqual(plain, "🆘 code auto-dev: run stopped, it needs you: a <b> & c\nAnswer on h<1>, in session s&1")
+
     def test_every_valid_event_parses(self):
         for event in [*EVENTS.values(), *(e for e, _ in MORE.values())]:
             self.assertEqual(notify.parse_event(json.dumps(event)), event)
 
     def test_each_missing_or_mistyped_field_is_named(self):
-        optional = {"issue_skipped": {"title", "column"}}
+        optional = {"issue_skipped": {"title", "column"}, "run_stopped": {"session"}}
         takes = {
             "run_started": "host (str), count (int), queue (str)",
             "issue_skipped": "issue (int), reason (str), title (str, optional), column (str, optional)",
             "issue_started": "issue (int), title (str)",
             "issue_merged": "issue (int), title (str), sha (str), column (str)",
             "needs_you": "issue (int), title (str), reason (str), column (str)",
+            "run_stopped": "host (str), session (str, optional), reason (str)",
             "run_closed": "merged (int), need_you (int), skipped (int)",
             "deployed": "tag (str), environment (str), issues (list), more (int), unlinked_commits (int)",
             "connected": "host (str), scope (str)",

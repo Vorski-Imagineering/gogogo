@@ -408,6 +408,7 @@ on the base ([versioning.md](../plugins/gogogo/references/versioning.md)):
 The loop stops and asks for the reasons in
 [`/gogogo:auto-dev` § Stop the whole run and ask when](../plugins/gogogo/skills/auto-dev/SKILL.md#stop-the-whole-run-and-ask-when),
 and before the first issue when its preflight fails, a browser not logged in to the pre-merge environment among them; a missing approval, a failed review or a verification that gave up stops only that issue.
+Each of these stops sends one message before it asks, where messages are set up ([`run-stop.md`](../plugins/gogogo/skills/auto-dev/references/run-stop.md)).
 
 ## In this repo
 

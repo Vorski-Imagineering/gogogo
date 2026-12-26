@@ -73,7 +73,7 @@ repo first ([Adopting it in a repo](#adopting-it-in-a-repo), step 1).
    and shows `◎ /goal active` meanwhile. In a session already open, type the
    quoted `/goal …` text. Where `/goal` is unavailable (it says why), start
    with `"/gogogo:auto-dev"` instead.
-   Telegram messages when it starts, changes state and closes are optional:
+   Telegram messages when it starts, changes state, stops for you and closes are optional:
    `/gogogo:setup` sets them up, and a run without them works the same.
    Before you start it, log a browser in to the environment where the agent
    checks fixes before merging: the run checks this first and stops at a login

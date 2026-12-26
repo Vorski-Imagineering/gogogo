@@ -43,7 +43,7 @@ Any `warning:` line the check printed goes, verbatim, at the top of your report 
 `<tracker.tool>` below means the profile's `tracker.tool`; when that is
 `shared`, it is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tracker.py"`.
 
-Then confirm all of these before touching an issue: a gap found mid-run leaves finished work unverified while you go and ask.
+Then confirm all of these before touching an issue: a gap found mid-run leaves finished work unverified while you go and ask. A stop here is a stop of the whole run: *Stop the whole run and ask when* says what is sent before the question.
 
 1. **The tree is clean.** Uncommitted changes are not yours to commit or
    discard. Stop and ask.
@@ -381,7 +381,7 @@ MSG
 ```
 
 The script does nothing when the profile's `notify` is off or this machine has
-no credentials, so call it the same way in every repo. The events:
+no credentials, so call it the same way in every repo. The events (`run_stopped` is in *Stop the whole run and ask when*):
 
 - `run_started`, once preflight has passed and §1 has read the queue: `{"event": "run_started", "host": "<hostname>", "count": <k>, "queue": "<tracker.queue>"}`;
 - `issue_skipped`, the first time an issue is skipped in this run, not on later passes: `{"event": "issue_skipped", "issue": <n>, "title": "<title>", "reason": "<reason>", "column": "<tracker.columns.needs_human>"}`, with `column` only when *Hand back a skip* moved the card (leave it out for the label failure or a failed move).
@@ -440,7 +440,7 @@ tracker.py exited <n>: <its last stderr line>` in its place, and the run closes 
 - anything wants to touch production data or an environment whose `writes`
   forbids it.
 
-When you stop and ask, also give the `notify failed` lines §8 says are due.
+**REQUIRED REFERENCE:** before you ask, at any stop of the whole run, preflight's included, read `references/run-stop.md` (in this skill's folder) in full and send the message it gives. Then ask, and also give the `notify failed` lines §8 says are due.
 
 A Hard Stop with no approval stops **that issue**, not the run.
 
