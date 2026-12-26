@@ -974,7 +974,7 @@ class Exact(Case):
     def test_a_stopped_run_escapes_its_host_session_and_reason(self):
         """Guards a stop's message Telegram refuses as bad HTML (gogogo#403 case 3)."""
         event = {"event": "run_stopped", "host": "h<1>", "session": "s&1", "reason": "a <b> & c"}
-        html, plain = notify.render(event, self.settings(), None)
+        html, plain = notify.render(notify.parse_event(json.dumps(event)), self.settings(), None)
         self.assertEqual(html, "🆘 <b>code</b> auto-dev: run stopped, it needs you: a &lt;b&gt; &amp; c\n"
                                "Answer on h&lt;1&gt;, in session s&amp;1")
         self.assertEqual(plain, "🆘 code auto-dev: run stopped, it needs you: a <b> & c\nAnswer on h<1>, in session s&1")
