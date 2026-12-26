@@ -538,6 +538,27 @@ class InProgressBlock(unittest.TestCase):
         self.assertLessEqual(len(SKILL.read_text(encoding="utf-8").splitlines()), 500)
 
 
+class RunStopMessage(unittest.TestCase):
+    """gogogo#403: every stop of the whole run, preflight's included, is pointed at the message it sends."""
+
+    HEADING = "Stop the whole run and ask when"
+
+    def test_the_stop_section_names_the_reference_once(self):
+        text = SKILL.read_text(encoding="utf-8")
+        self.assertEqual(text.count("references/run-stop.md"), 1)
+        self.assertIn("references/run-stop.md", section(text, self.HEADING))
+        self.assertTrue((SKILL.parent / "references" / "run-stop.md").is_file())
+
+    def test_preflight_names_the_stop_section_before_its_first_item(self):
+        preflight = section(SKILL.read_text(encoding="utf-8"), "Before anything: preflight")
+        self.assertIn(self.HEADING, preflight.split("\n1. ")[0])
+
+    def test_no_other_reference_names_it(self):
+        for path in (SKILL.parent / "references").glob("*.md"):
+            if path.name != "run-stop.md":
+                self.assertNotIn("run-stop.md", path.read_text(encoding="utf-8"), path.name)
+
+
 class ItemConflictSkip(unittest.TestCase):
     def test_the_decision_reason_covers_an_item_conflict(self):
         """Guards a conflict skip having a reason the stats count (gogogo#295 case 4)."""

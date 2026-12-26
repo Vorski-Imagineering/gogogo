@@ -46,6 +46,14 @@ class NotifyDocs(unittest.TestCase):
             for field in notify.EVENTS[name]:
                 self.assertIn(f'"{field}":', line, name)
 
+    def test_the_stopped_run_event_names_every_field(self):
+        """Guards the stop's reference and the script drifting apart (gogogo#403 case 6)."""
+        doc = text(PLUGIN / "skills" / "auto-dev" / "references" / "run-stop.md")
+        self.assertIn('notify.py" send --event', doc)
+        line = next(ln for ln in doc.splitlines() if '"event": "run_stopped"' in ln)
+        for field in notify.EVENTS["run_stopped"]:
+            self.assertIn(f'"{field}":', line)
+
     def test_14_setup_walks_through_the_script(self):
         doc = text(PLUGIN / "skills" / "setup" / "SKILL.md")
         self.assertIn('notify.py" init', doc)

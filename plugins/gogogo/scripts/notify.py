@@ -28,7 +28,7 @@ has the token scrubbed out.
 `send --event` takes one JSON object on stdin, `{"event": "<name>", …}`, and builds the
 message itself: the sender says what happened, this script says how it looks. The
 events are run_started, issue_skipped, issue_started, issue_merged, needs_you,
-run_closed, deployed and connected (the fields of each are in `EVENTS` below). A
+run_stopped, run_closed, deployed and connected (the fields of each are in `EVENTS` below). A
 message starts with a status mark (the roadmap's), the repo in bold, and each issue
 number links to the issue; run_started and run_closed open with a line counting the
 board's queue, in progress and need-you columns, read once with tracker.py. It is
@@ -302,11 +302,12 @@ EVENTS = {
     "issue_started": {"issue": int, "title": str},
     "issue_merged": {"issue": int, "title": str, "sha": str, "column": str},
     "needs_you": {"issue": int, "title": str, "reason": str, "column": str},
+    "run_stopped": {"host": str, "session": str, "reason": str},
     "run_closed": {"merged": int, "need_you": int, "skipped": int},
     "deployed": {"tag": str},
     "connected": {"host": str, "scope": str},
 }
-OPTIONAL = {"issue_skipped": {"title", "column"}}
+OPTIONAL = {"issue_skipped": {"title", "column"}, "run_stopped": {"session"}}
 DEPLOYED_FULL = {"environment": str, "issues": list, "more": int, "unlinked_commits": int}
 
 # The roadmap legend's marks, by the column an issue is in.
@@ -407,6 +408,12 @@ def render(event, profile, summary):
         tail = f'auto-dev: run started on {{host}}, {event["count"]} issues in "{{queue}}"'
         line(f"▶️ {bold} " + tail.format(host=esc(event["host"]), queue=esc(event["queue"])),
              f"▶️ {bare} " + tail.format(host=event["host"], queue=event["queue"]))
+    elif name == "run_stopped":
+        head = "auto-dev: run stopped, it needs you:"
+        line(f"{MARK_NEEDS_HUMAN} {bold} {head} {esc(event['reason'])}", f"{MARK_NEEDS_HUMAN} {bare} {head} {event['reason']}")
+        session = event.get("session")
+        where_h, where_p = (f"session {esc(session)}", f"session {session}") if session else ("the run's session",) * 2
+        line(f"Answer on {esc(event['host'])}, in {where_h}", f"Answer on {event['host']}, in {where_p}")
     elif name == "run_closed":
         tail = f'auto-dev: run closed: {event["merged"]} merged, {event["need_you"]} need you, {event["skipped"]} skipped'
         line(f"🏁 {bold} {tail}", f"🏁 {bare} {tail}")
