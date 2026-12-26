@@ -154,6 +154,11 @@ order, checking each step before starting the next:
    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/spec_lint.py" <composed file>
    ```
    Fix every error it reports, and any warning that a `(shipped)` ref has no reason line. A lint error is a rewrite, not a judgement call.
+   **A fix that changes no file** (a person's edit in an admin page, a setting
+   changed by hand): write `**Create:** none` and `**Edit:** none`. The check
+   accepts them and ends `label: withhold (no file changes: nothing for an
+   agent to build)`. Post the spec without the label (step 8), and say in the
+   reply who makes the change. Never name an unchanged file to pass the check.
    Once the lint passes:
    1. List the open issues whose body has a command that reads `<N>`:
       ```bash
@@ -202,7 +207,8 @@ order, checking each step before starting the next:
       changed, commented on or left.
 5. `gh issue edit <N> --body-file <composed file>`.
 6. **Re-read the description** and confirm both the report and the spec are
-   there.
+   there. When both file groups say `none` and the issue still carries the ready
+   label from an earlier version, remove it: `gh issue edit <N> --remove-label "<ready_marker>"`.
 7. **Set the blocked-by links.** A ref on the spec's `**Blocked by:**` line
    is marked `(shipped)`, such as
    `**Blocked by:** example-org/client-repo#5 (shipped)`, only when the

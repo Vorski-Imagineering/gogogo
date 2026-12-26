@@ -12,8 +12,9 @@ the human check names real URLs, that Design and Test cases number their items
 `related_repos` lists cites an issue there, and, as a warning, that each
 `(shipped)` ref on the `**Blocked by:**` line has its reason line, that no
 line licenses a whole test file, and that no Files folder entry is the root or
-at or above a lane's tests folder. It cannot judge whether the design is right; the
-skill's pre-post check does that.
+at or above a lane's tests folder. A spec whose Create and Edit groups both say only
+`none` changes no file: that is no error, and the ready label is withheld. It cannot
+judge whether the design is right; the skill's pre-post check does that.
 
 Output: one `error:` or `warning:` line per finding, then `label: apply` or
 `label: withhold (<reason>)`, which is whether the ready label may go on.
@@ -190,6 +191,12 @@ def file_groups(lines):
     return groups
 
 
+def no_file_changes(groups):
+    """Whether the **Create** and **Edit** groups are both there and each says only `none`."""
+    return all(" ".join(groups.get(key, [])).strip().removesuffix(".").lower() == "none"
+               for key in ("create", "edit"))
+
+
 def _numbering(title, lines, what):
     numbers = [n for n, _ in numbered_items(lines)]
     if not numbers:
@@ -313,9 +320,12 @@ def lint(body, settings):
         errors.extend(_numbering("Design", by_title["Design"][1], "artefact"))
     if "Test cases" in by_title:
         errors.extend(_numbering("Test cases", by_title["Test cases"][1], "case"))
+    no_files = False
     if "Files" in by_title:
         groups = file_groups(by_title["Files"][1])
-        if not any("`" in line for key in ("create", "edit") for line in groups.get(key, [])):
+        no_files = no_file_changes(groups)
+        if not no_files and not any("`" in line for key in ("create", "edit")
+                                    for line in groups.get(key, [])):
             errors.append("## Files: no **Create** or **Edit** group naming a file in backticks")
         if "not_in_scope" not in groups:
             errors.append("## Files: no **Explicitly not in scope** group")
@@ -471,6 +481,8 @@ def lint(body, settings):
 
     if re.search(r"external unknown", approvals_text, re.I):
         label = label or "an external unknown is open"
+    if no_files:
+        label = label or "no file changes: nothing for an agent to build"
     if errors:
         label = "lint errors"
     return errors, warnings, label

@@ -433,6 +433,10 @@ class OtherChecks(unittest.TestCase):
         self.assertEqual(run(GOOD.replace("## Files\n", ""))[2], "lint errors")
 
 
+NO_FILES = "no file changes: nothing for an agent to build"
+NO_GROUP = "## Files: no **Create** or **Edit** group naming a file in backticks"
+
+
 class NumberedItemsAndFileGroups(unittest.TestCase):
     def withheld(self, body, error):
         errs, _, label = run(body)
@@ -456,6 +460,37 @@ class NumberedItemsAndFileGroups(unittest.TestCase):
     def test_files_with_no_not_in_scope_group(self):
         self.withheld(GOOD.replace("**Explicitly not in scope:**", "Leave alone:"),
                       "## Files: no **Explicitly not in scope** group")
+
+    def files(self, text):
+        return GOOD.replace("**Edit:** `views.py`.", text)
+
+    def test_none_in_both_groups_is_accepted_and_withholds_the_label(self):
+        errs, warns, withheld = run(self.files("**Create:** none\n\n**Edit:** none"))
+        self.assertEqual((errs, warns, withheld), ([], [], NO_FILES))
+
+    def test_a_capital_or_a_full_stop_is_still_none(self):
+        for create, edit in (("None.", "none"), ("none", "None."), ("NONE", "\n\nnone.")):
+            errs, _, withheld = run(self.files(f"**Create:** {create}\n\n**Edit:** {edit}"))
+            self.assertEqual((errs, withheld), ([], NO_FILES), (create, edit))
+
+    def test_none_in_one_group_decides_nothing(self):
+        for text in ("**Create:** none", "**Edit:** none", "**Create:** none\n\n**Edit:**"):
+            self.withheld(self.files(text), NO_GROUP)
+        for text in ("**Create:** none\n\n**Edit:** `views.py`.", "**Create:** `views.py`.\n\n**Edit:** none"):
+            errs, _, withheld = run(self.files(text))
+            self.assertEqual((errs, withheld), ([], None), text)
+
+    def test_a_sentence_that_starts_with_none_is_not_none(self):
+        self.withheld(self.files("**Create:** none\n\n**Edit:** none yet, see the Design"), NO_GROUP)
+
+    def test_a_stronger_reason_is_not_hidden_by_no_file_changes(self):
+        body = self.files("**Create:** none\n\n**Edit:** none")
+        proposal = body.replace("| Schema | no |", "| Schema | yes |").replace(
+            "**Verdict: implement directly.**", "**Verdict: proposal, awaits approval.**")
+        errs, _, withheld = run(proposal)
+        self.assertEqual((errs, withheld), ([], "a Hard Stop awaits approval"))
+        errs, _, withheld = run(body.replace("1. Change the filter.", "Change the filter."))
+        self.assertEqual((len(errs), withheld), (1, "lint errors"))
 
     def test_a_numbered_line_in_a_fence_is_not_an_item(self):
         body = GOOD.replace("1. Change the filter.", "```\n1. Change the filter.\n```")
@@ -754,6 +789,18 @@ class CommandLine(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn("warning: ## Context: #5 is marked (shipped)", out)
             self.assertEqual(out.strip().splitlines()[-1], "label: apply")
+
+    def test_no_file_changes_exits_0_and_withholds_on_the_last_line(self):
+        """What auto-dev reads to skip the card."""
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp) / "dev-process.md"
+            profile.write_text(COMPLETE.replace('items = ["schema", "auth"]', 'items = ["Schema", "Auth / permissions"]'))
+            body = Path(tmp) / "body.md"
+            body.write_text(GOOD.replace("**Edit:** `views.py`.", "**Create:** none\n\n**Edit:** none"))
+            code, out, _ = self.call(str(body), "--profile", str(profile))
+            self.assertEqual(code, 0)
+            self.assertEqual(out.strip().splitlines()[-1],
+                             "label: withhold (no file changes: nothing for an agent to build)")
 
 
 class LinePaths(unittest.TestCase):
