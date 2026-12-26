@@ -37,9 +37,10 @@ At the end the script writes everything at once and prints only the names.
   `uname` does not print `Darwin`, say so before step 1 and ask for a terminal
   on the person's Mac, with `--remote` when the file is on the other machine.
   Never fall back to asking for the value.
-- **For a terminal on another machine**, have the person copy the script and
-  the spec there before step 1 (neither holds a secret), use the paths they
-  have there, and have them read the `✓` and `Done. Set:` lines back to you.
+- **For a terminal on another machine**, the person copies the script and the
+  spec there and runs the command below there, not in a `run_in_terminal` tab.
+  They click Copy in a browser on that machine, whose clipboard the script
+  reads, and read the script's last line back to you after each step.
 - **Ask every decision once, up front, in one short message**: which repos,
   which permissions, token type, expiry, which project. Only what the
   project and the person's words don't already answer. Then the steps carry
