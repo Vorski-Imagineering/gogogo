@@ -68,6 +68,7 @@ CASES = {
     "guided-review-disagreement-not-pass", "guided-review-staging-comment-only", "guided-review-needs-auto-test",
     "docs-audit-asks-before-filing", "docs-write-never-merges", "setup-docs-not-set-up",
     "walkthrough-collect-only", "walkthrough-close-files-once",
+    "secret-handover-one-step",
 }
 TAGS = re.compile(r"^tags:\s*\[([^\]]*)\]\s*$", re.M)
 TYPE = re.compile(r"^type:\s*(\S+)\s*$", re.M)

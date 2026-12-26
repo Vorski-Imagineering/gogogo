@@ -21,6 +21,12 @@
 # A secret's prefix may be empty. Lines starting with # are ignored.
 # macOS only (pbpaste/pbcopy).
 set -uo pipefail
+for tool in pbpaste pbcopy; do
+  command -v "$tool" >/dev/null || {
+    echo "$tool not found: this script reads the clipboard and runs on macOS only. Nothing was asked and nothing was written." >&2
+    exit 3
+  }
+done
 
 spec=${1:?spec file}; mode=${2:?--local or --remote}
 case "$mode" in
