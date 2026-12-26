@@ -24,6 +24,7 @@ from pathlib import Path
 
 SCHEMA = 1
 GH_LIMIT = 1000
+IMPORT_LINES = 3000  # a commit without a parent that adds this many counted lines is named in the report
 
 LANGUAGES = {
     "py": "Python", "js": "JavaScript", "mjs": "JavaScript", "cjs": "JavaScript", "jsx": "JavaScript",
@@ -161,14 +162,14 @@ def _day(ts: int) -> dt.date:
 
 
 def read_commits(repo: Repo, branch: str) -> list[dict]:
-    """Every non-merge commit on the branch: author time, person (as the repo's .mailmap names
-    them), files [(path, added, removed)]."""
-    out = repo.text("-c", "core.quotepath=false", "log", branch, "--no-merges", "--no-renames", "--numstat", "--format=@@\t%at\t%aN")
+    """Every non-merge commit on the branch: sha, whether it has no parent, author time, person
+    (as the repo's .mailmap names them), files [(path, added, removed)]."""
+    out = repo.text("-c", "core.quotepath=false", "log", branch, "--no-merges", "--no-renames", "--numstat", "--format=@@\t%at\t%H\t%P\t%aN")
     commits, cur = [], None
     for line in out.splitlines():
         if line.startswith("@@\t"):
-            _, at, name = line.split("\t", 2)
-            cur = {"at": int(at), "person": name, "files": []}
+            _, at, sha, parents, name = line.split("\t", 4)
+            cur = {"sha": sha, "root": not parents, "at": int(at), "person": name, "files": []}
             commits.append(cur)
         elif cur is not None:
             parts = line.split("\t", 2)
@@ -183,24 +184,29 @@ def ignore_globs(repo: Repo, branch: str) -> list[str]:
 
 
 def _blame(repo_path, branch, path):
-    """(non-blank line counts by (author, author time), total lines, characters, has NUL, non-blank lines)."""
+    """(non-blank line counts by (author, author time, commit), total lines, characters, has NUL, non-blank lines)."""
     done = subprocess.run(["git", "-C", str(repo_path), "blame", "--line-porcelain", branch, "--", path],
                           capture_output=True)
     text = done.stdout.decode("utf-8", "replace")
     by_author = collections.Counter()
-    name = ""
+    sha = name = ""
+    header = True  # the next line starts a block: "<sha> <old line> <new line> [<count>]"
     at = 0
     total = longest = nonblank = 0
     nul = False
     for line in text.split("\n"):
         if line.startswith("\t"):
+            header = True
             body = line[1:]
             total += 1
             longest += len(body)
             nul = nul or "\x00" in body
             if body.strip():
                 nonblank += 1
-                by_author[(name, at)] += 1
+                by_author[(name, at, sha)] += 1
+        elif header:
+            sha = line.split(" ")[0]
+            header = False
         elif line.startswith("author "):
             name = line[7:]
         elif line.startswith("author-time "):
@@ -215,8 +221,9 @@ def _blob_lines(repo: Repo, blob: str, cache: dict) -> int:
     return cache[blob]
 
 
-def surviving(repo: Repo, branch: str, window) -> tuple[list[dict], list[dict]]:
-    """(survive rows, excluded rows): lines on the branch tip blamed to a commit in the window."""
+def surviving(repo: Repo, branch: str, window) -> tuple[list[dict], list[dict], collections.Counter]:
+    """(survive rows, excluded rows, the survive rows' lines by commit): lines on the branch tip
+    blamed to a commit in the window."""
     ignore = ignore_globs(repo, branch)
     excluded: dict[str, list[int]] = {}
     lines_cache: dict[str, int] = {}
@@ -249,7 +256,7 @@ def surviving(repo: Repo, branch: str, window) -> tuple[list[dict], list[dict]]:
     with ThreadPoolExecutor(WORKERS) as pool:
         results = list(pool.map(lambda j: _blame(repo.path, branch, j[0]), jobs))
 
-    rows = []
+    rows, by_commit = [], collections.Counter()
     for (path, blob, (language, kind)), (by_author, total, longest, nul, nonblank) in zip(jobs, results):
         if nul:
             exclude("binary files", nonblank)
@@ -258,15 +265,16 @@ def surviving(repo: Repo, branch: str, window) -> tuple[list[dict], list[dict]]:
             exclude("minified (very long lines)", nonblank)
             continue
         mine = collections.Counter()
-        for (name, at), n in by_author.items():
+        for (name, at, sha), n in by_author.items():
             if _in(window, at):
                 mine[name] += n
+                by_commit[sha] += n
         rows.extend({"blob": blob, "language": language, "kind": kind, "person": person, "lines": n}
                     for person, n in mine.items())
     excluded_rows = [{"reason": r, "files": f, "lines": ln} for r, (f, ln) in excluded.items()]
     excluded_rows.sort(key=lambda e: (-e["lines"], e["reason"]))
     rows.sort(key=lambda r: (r["person"], r["language"], r["kind"], r["blob"]))
-    return rows, excluded_rows
+    return rows, excluded_rows, by_commit
 
 
 def _longest_streak(days) -> int:
@@ -360,7 +368,7 @@ def build_report(repo_path, year, use_gh: bool = False, runner=None) -> dict:
         "ai_marker": {"commits": 0, "of": 0},
         "unmerged": {"commits": 0},
         "delivered": {"available": False, "prs_merged": None, "issues_closed": None, "releases": None},
-        "excluded": [],
+        "excluded": [], "imported": [],
     }
     branch, _ = repo.branch()
     head = repo.text("rev-parse", "--verify", "-q", branch).strip()
@@ -390,14 +398,18 @@ def build_report(repo_path, year, use_gh: bool = False, runner=None) -> dict:
         days.add(day)
         month_commits[f"{day.year}-{day.month:02d}"] += 1
         people[c["person"]] += 1
+        counted = 0
         for path, added, removed in c["files"]:
             lk = classify(path, ignore)
             if not lk:
                 continue
             churn[(lk[0], lk[1], c["person"])][0] += added
             churn[(lk[0], lk[1], c["person"])][1] += removed
+            counted += added
             row["added"] += added
             row["removed"] += removed
+        if c["root"] and counted >= IMPORT_LINES:
+            report["imported"].append({"commit": c["sha"], "date": day.isoformat(), "added": counted})
     report["days"] = sorted(d.isoformat() for d in days)
     for i, d in month_days.items():
         report["months"][i]["active_days"] = len(d)
@@ -408,7 +420,10 @@ def build_report(repo_path, year, use_gh: bool = False, runner=None) -> dict:
                         for n, k in sorted(people.items(), key=lambda kv: (-kv[1], kv[0]))]
     report["churn"] = [{"language": lg, "kind": kd, "person": p, "added": a, "removed": r}
                        for (lg, kd, p), (a, r) in sorted(churn.items())]
-    report["survive"], report["excluded"] = surviving(repo, branch, window)
+    report["survive"], report["excluded"], by_commit = surviving(repo, branch, window)
+    report["imported"].sort(key=lambda i: (i["date"], i["commit"]))
+    for i in report["imported"]:
+        i["surviving"] = by_commit[i["commit"]]
     report["ai_marker"] = ai_marker(repo, branch, window)
     report["unmerged"] = unmerged(repo, branch, window)
     report["delivered"] = delivered(repo, window, use_gh, runner)
@@ -443,6 +458,7 @@ def render_markdown(report: dict) -> str:
     added = sum(r["added"] for r in churn)
     removed = sum(r["removed"] for r in churn)
     marker = report["ai_marker"]
+    imported = report.get("imported") or []  # a report made before this key has none
     out += ["## Highlights", ""]
     out.append(f"- **Lines that survive:** {_n(code + tests)} non-blank lines written in {label} are still on "
                f"`{report['repo']['branch']}` ({_n(code)} code, {_n(tests)} tests).")
@@ -450,6 +466,10 @@ def render_markdown(report: dict) -> str:
                f"{act['longest_streak']} days in a row; busiest month {act['busiest_month']}.")
     out.append(f"- **Churn:** {_n(added)} lines added and {_n(removed)} removed. This overstates the work: "
                "every rewrite counts again.")
+    for i in imported:
+        out.append(f"- **First commit:** `{i['commit'][:7]}` on {i['date']} brought in {_n(i['added'])} lines at once, "
+                   f"which may be code from an earlier repository. Without it: {_n(added - i['added'])} lines added and "
+                   f"{_n(code + tests - i['surviving'])} surviving; {_n(i['surviving'])} of the surviving lines came with it.")
     if report["started_in_year"]:
         out.append(f"- **New repository:** first committed on {report['first_commit']}.")
     out.append(f"- **AI marker:** {_n(marker['commits'])} of {_n(marker['of'])} commits carry an AI co-author "
@@ -495,6 +515,9 @@ def render_markdown(report: dict) -> str:
         out += _table(["Reason", "Files", "Lines"], [[e["reason"], _n(e["files"]), _n(e["lines"])] for e in report["excluded"]])
     else:
         out.append("Nothing code-like was left out.")
+    if imported:
+        out += ["", "Not left out: the lines of the first commit named under Highlights are counted above."]
+    out += ["", "Adding this report to another repository's counts the files they share twice."]
     return "\n".join(out) + "\n"
 
 

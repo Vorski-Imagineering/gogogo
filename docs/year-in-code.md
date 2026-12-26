@@ -28,6 +28,10 @@ for adding several repos together.
   still on the default branch. Rewritten and deleted code is not in it.
 - **Lines added and removed** counts every change the year's commits made. A
   rewrite counts twice, so it overstates the work.
+- **First commit** appears when a commit without a parent brings in 3,000 lines
+  of code or more, which may be code from an earlier repo. The totals include
+  those lines; the line shows them without it. Lines changed since that commit
+  are counted as written since.
 - **The AI marker** counts commits carrying a co-author trailer for Claude,
   Codex, Copilot or Cursor. It marks the commit, not who typed the code.
 - **Left out**, with sizes: dependencies, build output, minified, generated and
@@ -49,6 +53,8 @@ for adding several repos together.
 - A file that `git blame` cannot read counts as zero lines. A line from a
   commit with no non-merge commit by its author in the year (a conflict fix,
   say) counts in the totals but in no person's row.
+- **Files shared with another repo.** Adding two repos' Markdown reports
+  together counts the files they share twice. The JSON's blob ids avoid that.
 - The ignore file matches each glob against the whole path from the root
   (`data/*`, not `data/`).
 - One `git blame` runs per file, so a repo of tens of thousands of files takes
