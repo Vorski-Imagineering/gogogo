@@ -40,6 +40,7 @@ project-side index drops an item it drops it from both and the check passes
 over a missing card (a real card sat in a column, unarchived, while the read
 said "369 of 369"). `list` therefore asks a second, independent index (each
 open issue what it belongs to) and prints any card only that side can see.
+Its stderr ends by naming each open issue that is in no column of the board.
 The reverse also happens: an issue's own side lists no board owned by another
 organisation, so `show` and `move` look a card the issue side cannot see up
 from the board's side.
@@ -84,6 +85,7 @@ import sys
 import traceback
 import time
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 
 from pathlib import Path
 
@@ -101,6 +103,11 @@ STATUS_FIELD = "Status"
 #: no limit). A caller that must finish fast (the session-start line) lowers both.
 ATTEMPTS = 3
 CALL_TIMEOUT: float | None = None
+#: How long GitHub may take to put a new issue on the board. A younger issue
+#: with no card is not reported as missing.
+PLACING_TIME = timedelta(hours=1)
+#: How many of the open issues in no column `list` names with their titles.
+UNPLACED_WITH_TITLE = 20
 
 
 class BoardError(Exception):
@@ -602,7 +609,7 @@ query($owner: String!, $name: String!, $size: Int!, $after: String) {
       totalCount
       pageInfo { hasNextPage endCursor }
       nodes {
-        number title state url
+        number title state url createdAt
         repository { nameWithOwner }
         assignees(first: 10) { nodes { login } }
         labels(first: 100) { totalCount nodes { name } }
@@ -646,15 +653,16 @@ def open_issues(repo: str):
             raise BoardError("issue pagination did not terminate")
 
 
-def issue_side_cards(repo: str) -> list[dict]:
+def issue_side_cards(repo: str, issues: list[dict] | None = None) -> list[dict]:
     """Every open issue's card on this project, asked from the *issue* side.
 
     The second opinion. `fetch_items` asks the project what it holds; this asks
     each issue what it belongs to. They are different indexes at GitHub's end
-    and they do not always agree.
+    and they do not always agree. `issues` is an `open_issues` read the caller
+    already has; absent, this makes its own.
     """
     cards: list[dict] = []
-    for issue in open_issues(repo):
+    for issue in open_issues(repo) if issues is None else issues:
         items = issue.get("projectItems") or {}
         if items.get("totalCount", 0) > len(items.get("nodes") or []):
             raise BoardError(f"issue #{issue['number']} sits on more than 10 projects; "
@@ -724,13 +732,62 @@ def cards_whose_column_disagrees(
     return found
 
 
+def _just_created(issue: dict, now: datetime) -> bool:
+    """Whether GitHub may still be placing this issue. An unreadable date counts as old."""
+    try:
+        created = datetime.fromisoformat(issue["createdAt"].replace("Z", "+00:00"))
+    except (KeyError, AttributeError, ValueError):
+        return False
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    return now - created < PLACING_TIME
+
+
+def unplaced_issues(
+    board_cards: list[dict], issues: list[dict], now: datetime
+) -> list[tuple[dict, str]]:
+    """(issue, why) for each open issue that is in no column of the board. Makes no request.
+
+    `board_cards` is the board's own list, columns corrected, without the
+    recovered cards. It is asked as well as the issue side because GitHub's
+    issue side lists no board owned by another organisation: there every issue
+    seems to have no card, and an archived one cannot be told from none.
+    """
+    listed = {((c["repo"] or "").lower(), c["number"]): c for c in board_cards}
+    here = [
+        [n for n in (i.get("projectItems") or {}).get("nodes") or [] if on_this_board(n)]
+        for i in issues
+    ]
+    issue_side_sees_board = any(here)
+    found = []
+    for issue, nodes in zip(issues, here):
+        if _just_created(issue, now):
+            continue
+        repo = (issue.get("repository") or {}).get("nameWithOwner") or ""
+        board_card = listed.get((repo.lower(), issue["number"]))
+        live = [n for n in nodes if not n["isArchived"]]
+        if board_card or live:
+            columns = [(n.get("fieldValueByName") or {}).get("name") for n in live]
+            if any(columns) or (board_card and board_card["status"]):
+                continue
+            why = "no column"
+        elif nodes:
+            why = "archived card"
+        elif issue_side_sees_board:
+            why = "no card"
+        else:
+            why = "no card, or an archived one"
+        found.append((issue, why))
+    return found
+
+
 def list_cards(**filters) -> tuple[list[dict], list[dict], int]:
     """The cards matching the filters, the recovered ones, and the board total.
 
     The one reading of a column, for `list` and any other caller alike — so no
     caller can quietly skip the issue-side cross-check that `list` relies on.
     """
-    cards, recovered, total, _placed = read_cards(**filters)
+    cards, recovered, total, *_rest = read_cards(**filters)
     return cards, recovered, total
 
 
@@ -741,8 +798,12 @@ def read_cards(
     issues_only: bool = False,
     repo: str = DEFAULT_REPO,
     crosscheck: bool = True,
-) -> tuple[list[dict], list[dict], int, list[tuple[dict, str | None, str | None]]]:
-    """`list_cards`, plus the cards whose column the issue side corrected."""
+) -> tuple[
+    list[dict], list[dict], int, list[tuple[dict, str | None, str | None]],
+    list[tuple[dict, str]], int,
+]:
+    """`list_cards`, plus the cards whose column the issue side corrected, the
+    open issues in no column (`unplaced_issues`) and how many open issues were read."""
     if status:
         # A column the board does not have filters to no cards, which reads
         # exactly like an empty column. Refuse it instead (BoardError, exit 2).
@@ -755,14 +816,20 @@ def read_cards(
     # a column is unknown, and the queue is taken top first.
     recovered: list[dict] = []
     disagreeing: list[tuple[dict, str | None, str | None]] = []
+    unplaced: list[tuple[dict, str]] = []
+    issues: list[dict] = []
     if crosscheck:
-        issue_cards = issue_side_cards(repo)
+        issues = list(open_issues(repo))
+        issue_cards = issue_side_cards(repo, issues)
         recovered = cards_the_board_did_not_list(cards, issue_cards)
         disagreeing = cards_whose_column_disagrees(cards, issue_cards)
         since = {c["item_id"]: c["status_since"] for c in issue_cards}
         for board_card, _board_status, issue_status in disagreeing:
             board_card["status"] = issue_status
             board_card["status_since"] = since[board_card["item_id"]]
+        # Before the filters below, or every issue outside the column asked for
+        # would seem to be missing.
+        unplaced = unplaced_issues(cards, issues, datetime.now(timezone.utc))
         cards = cards + recovered
     # Over the whole board, before any filter: a blocker's column is read from
     # its own card, wherever it sits.
@@ -775,11 +842,11 @@ def read_cards(
         cards = [c for c in cards if c["state"] in (None, "OPEN")]
     if issues_only:
         cards = [c for c in cards if c["kind"] == "Issue"]
-    return cards, recovered, total, disagreeing
+    return cards, recovered, total, disagreeing, unplaced, len(issues)
 
 
 def cmd_list(args: argparse.Namespace) -> int:
-    cards, recovered, total, disagreeing = read_cards(
+    cards, recovered, total, disagreeing, unplaced, open_count = read_cards(
         status=args.status,
         open_only=args.open_only,
         issues_only=args.issues_only,
@@ -830,7 +897,23 @@ def cmd_list(args: argparse.Namespace) -> int:
                 f"    #{card['number']} [{card['status'] or 'no status'}] {card['title']}",
                 file=sys.stderr,
             )
+    if not args.no_crosscheck:
+        print_unplaced(unplaced, open_count)
     return 0
+
+
+def print_unplaced(unplaced: list[tuple[dict, str]], open_count: int) -> None:
+    """`list`'s last stderr lines: the open issues in no column, or that there are none."""
+    if not unplaced:
+        print(f"open issues: {open_count} read, none missing from the board's columns", file=sys.stderr)
+        return
+    print(f"open issues: {open_count} read, {len(unplaced)} in no column of the board:", file=sys.stderr)
+    for issue, why in unplaced[:UNPLACED_WITH_TITLE]:
+        print(f"  #{issue['number']} {why}: {issue['title']}", file=sys.stderr)
+    rest = unplaced[UNPLACED_WITH_TITLE:]
+    if rest:
+        numbers = ", ".join(f"#{issue['number']}" for issue, _why in rest)
+        print(f"  and {len(rest)} more: {numbers}", file=sys.stderr)
 
 
 # --------------------------------------------------------------------------

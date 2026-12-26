@@ -482,6 +482,14 @@ class BoardOrder(unittest.TestCase):
         self.assertNotIn("anything large", rule)
         self.assertIn("top", rule)
 
+    def test_rule_6_reports_open_issues_in_no_column(self):
+        """gogogo#404: what `list` says about them reaches the run report, or that it said nothing."""
+        text = (SKILL.parent / "references" / "blocked.md").read_text(encoding="utf-8")
+        rule = " ".join(text.split("6. **Order**")[1].split("\n7. ")[0].split())
+        for words in ("open issues:", "top of the run report", "not checked against the board"):
+            self.assertIn(words, rule)
+        self.assertEqual([int(n) for n in re.findall(r"^(\d+)\. \*\*", text, re.M)], list(range(1, 10)))
+
 
 class CloseReport(unittest.TestCase):
     """gogogo#239: the close report ends with the RELATED block, from one read."""

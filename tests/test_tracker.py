@@ -14,6 +14,7 @@ import json
 import re
 import subprocess
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from argparse import Namespace
 from unittest import mock
@@ -615,6 +616,124 @@ def issue_node(number, title, status, *, item_id=None, archived=False, project=2
             }]
         },
     }
+
+
+class UnplacedIssueTests(unittest.TestCase):
+    """gogogo#404: an open issue in no column of the board is named, and nothing is changed."""
+
+    NOW = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+
+    def issue(self, number, status=None, *, on_board=True, minutes=120, owner="acme", **kw):
+        node = issue_node(number, f"issue {number}", status, **kw)
+        if on_board:
+            node["projectItems"]["nodes"][0]["project"]["owner"] = {"login": owner}
+        else:
+            node["projectItems"] = {"totalCount": 0, "nodes": []}
+        node["createdAt"] = (self.NOW - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return node
+
+    def unplaced(self, issues, cards=()):
+        found = board.unplaced_issues([board.flatten(c) for c in cards], issues, self.NOW)
+        return [(issue["number"], why) for issue, why in found]
+
+    def test_an_issue_on_neither_side_is_named(self):
+        issues = [self.issue(2, on_board=False), self.issue(1, "New")]
+        self.assertEqual(self.unplaced(issues, [card(1, "one", "New")]), [(2, "no card")])
+
+    def test_an_issue_github_may_still_be_placing_is_not_named(self):
+        placed = self.issue(1, "New")
+        for minutes, expected in ((59, []), (60, [(2, "no card")]), (61, [(2, "no card")])):
+            with self.subTest(minutes=minutes):
+                self.assertEqual(self.unplaced([self.issue(2, on_board=False, minutes=minutes), placed]), expected)
+
+    def test_a_card_in_no_column_and_an_archived_card_are_named(self):
+        issues = [self.issue(1), self.issue(2, "Done", archived=True), self.issue(3, "New")]
+        self.assertEqual(self.unplaced(issues, [card(1, "one", None), card(3, "three", "New")]),
+                         [(1, "no column"), (2, "archived card")])
+
+    def test_a_card_with_no_column_on_one_side_only_is_named(self):
+        self.assertEqual(self.unplaced([self.issue(1), self.issue(2, on_board=False)], [card(2, "two", None)]),
+                         [(1, "no column"), (2, "no column")])
+
+    def test_a_card_only_the_issue_side_lists_is_placed(self):
+        self.assertEqual(self.unplaced([self.issue(1, "New")]), [])
+
+    def test_a_board_in_another_organisation_is_read_from_its_own_list(self):
+        issues = [self.issue(1, on_board=False), self.issue(2, on_board=False)]
+        listed = card(1, "one", "New")
+        listed["content"]["repository"]["nameWithOwner"] = board.DEFAULT_REPO.upper()
+        self.assertEqual(self.unplaced(issues, [listed]), [(2, "no card, or an archived one")])
+
+    def test_the_same_number_in_another_repo_is_not_this_issues_card(self):
+        other = card(2, "two", "New")
+        other["content"]["repository"]["nameWithOwner"] = "acme/other"
+        self.assertEqual(self.unplaced([self.issue(2, on_board=False), self.issue(1, "New")], [other]),
+                         [(2, "no card")])
+
+    def test_a_board_of_the_same_number_and_another_owner_is_not_this_one(self):
+        issues = [self.issue(1, "New", owner="other"), self.issue(2, "New")]
+        self.assertEqual(self.unplaced(issues), [(1, "no card")])
+
+    def test_an_unreadable_creation_date_counts_as_old(self):
+        issues = [self.issue(n, on_board=False) for n in (1, 2, 3)] + [self.issue(4, "New")]
+        del issues[0]["createdAt"]
+        issues[1]["createdAt"] = None
+        issues[2]["createdAt"] = "not a date"
+        self.assertEqual(self.unplaced(issues), [(n, "no card") for n in (1, 2, 3)])
+
+    def test_a_creation_date_with_no_zone_is_read_as_utc(self):
+        issue = self.issue(1, on_board=False)
+        issue["createdAt"] = "2026-12-26T11:30:00"
+        self.assertEqual(self.unplaced([issue]), [])
+
+    def list_board(self, cards, issues, *options):
+        """(exit code, stdout, stderr, requests) of `list <options>`."""
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(sys, "argv", ["tracker.py", "list", *options]), \
+             mock.patch.object(board, "configure"), \
+             mock.patch.object(board, "board_meta", return_value={"options": {"New": "a", "Done": "b"}}), \
+             mock.patch.object(board, "graphql", side_effect=[page(cards, total=len(cards)), issue_page(issues)]) as sent, \
+             redirect_stdout(out), redirect_stderr(err):
+            code = board.main()
+        return code, out.getvalue(), err.getvalue(), sent.call_count
+
+    def test_the_query_asks_for_the_creation_date(self):
+        self.assertIn("createdAt", board.REPO_ISSUE_CARDS_QUERY)
+
+    def test_list_checks_the_whole_board_whatever_column_was_asked_for(self):
+        cards = [card(1, "one", "New"), card(2, "two", "Done")]
+        # Only the board's own list places #2, so the check must see it before `--status` drops it.
+        placed = [self.issue(1, "New"), self.issue(2, on_board=False)]
+        before = self.list_board(cards, placed, "--status", "New", "--json")
+        after = self.list_board(cards, [*placed, self.issue(3, on_board=False)], "--status", "New", "--json")
+        self.assertEqual(after[0], 0)
+        self.assertEqual([c["number"] for c in json.loads(after[1])], [1])
+        self.assertEqual((after[1], after[3]), (before[1], before[3]))
+        self.assertTrue(after[2].endswith(
+            "\nopen issues: 3 read, 1 in no column of the board:\n  #3 no card: issue 3\n"), after[2])
+
+    def test_list_gives_the_first_20_with_titles_and_the_rest_by_number(self):
+        cards = [card(1, "one", "New")]
+        missing = [self.issue(n, on_board=False) for n in range(122, 100, -1)]
+        _, _, err, _ = self.list_board(cards, [*missing, self.issue(1, "New")])
+        lines = err.splitlines()
+        start = lines.index("open issues: 23 read, 22 in no column of the board:")
+        self.assertEqual(lines[start + 1:start + 21], [f"  #{n} no card: issue {n}" for n in range(122, 102, -1)])
+        self.assertEqual(lines[start + 21:], ["  and 2 more: #102, #101"])
+
+    def test_list_names_exactly_20_without_a_more_line(self):
+        missing = [self.issue(n, on_board=False) for n in range(120, 100, -1)]
+        _, _, err, _ = self.list_board([], missing)
+        self.assertEqual(err.splitlines()[-1], "  #101 no card, or an archived one: issue 101")
+
+    def test_list_says_none_is_missing_after_the_recovered_cards(self):
+        _, _, err, _ = self.list_board([], [self.issue(1, "New")])
+        self.assertIn("omitted them", err)
+        self.assertEqual(err.splitlines()[-1], "open issues: 1 read, none missing from the board's columns")
+
+    def test_list_without_the_cross_check_does_not_claim_it(self):
+        _, _, err, _ = self.list_board([card(1, "one", "New")], [], "--no-crosscheck")
+        self.assertNotIn("open issues:", err)
 
 
 class IssueSideCrossCheckTests(unittest.TestCase):
