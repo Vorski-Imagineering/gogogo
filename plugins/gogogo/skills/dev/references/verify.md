@@ -126,10 +126,12 @@ opened that holds a resource (a room, a camera, a browser left running).
 `.sass`, `.less`) or a file that renders a page's markup (`.html`, `.htm`, or a
 template or component file, named in the report), also look at the screenshot
 of each browser case after its values pass; a case whose runner kept none is
-reported as having none. Something wrong in a screenshot is a defect: fix it,
-add a value check that fails without the fix, and run the case again. A
-screenshot never passes a case on its own; the value read is still the check.
-Screenshots stay in the run's folder and are never committed or posted. The
-report's **Screenshots looked at** part says what each one showed.
+reported as having none. **Before calling something in a screenshot wrong,
+follow `${CLAUDE_PLUGIN_ROOT}/references/settled-page.md`** (that is the
+plugin's folder): the page may still have been moving. What is still there is a
+defect: fix it, add a value check that fails without the fix, and run the case
+again. A screenshot never passes a case on its own; the value read is still the
+check. Screenshots stay in the run's folder and are never committed or posted.
+The report's **Screenshots looked at** part says what each one showed.
 
 "Done" means an executed path. A green suite alone is "written", not "done".

@@ -301,8 +301,10 @@ rule. `## Test data` → *Never call* is absolute, on every lane.
 | a criterion observably wrong after a hard reload | FAIL |
 | a browser extension or tab that stops responding | stop the run |
 
-**A FAIL needs the failure reproduced once on a hard-reloaded page.** An issue
-with several criteria is FAIL if any fails, and the comment lists what passed.
+**A FAIL needs the failure reproduced once on a hard-reloaded page.** A failure
+seen only in a screenshot also follows
+`${CLAUDE_PLUGIN_ROOT}/references/settled-page.md` first. An issue with several
+criteria is FAIL if any fails, and the comment lists what passed.
 
 ## Clean up
 

@@ -21,6 +21,7 @@ DEV = SKILLS / "dev" / "SKILL.md"
 AUTO_DEV = SKILLS / "auto-dev" / "SKILL.md"
 DEV_VERIFY = SKILLS / "dev" / "references" / "verify.md"
 DEV_HAND_BACK = SKILLS / "dev" / "references" / "hand-back.md"
+SETTLED_PAGE = SKILLS.parent / "references" / "settled-page.md"
 SKILL = DEV
 FOLD = "### Fold in comments the description does not hold yet"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -201,6 +202,19 @@ class LayoutLook(unittest.TestCase):
 
     def test_the_report_has_a_screenshots_part(self):
         self.assertIn("Screenshots looked at", section(DEV.read_text(encoding="utf-8"), "7. "))
+
+    def test_the_layout_look_names_the_settled_page_rules_and_they_exist(self):
+        # gogogo#401: the pointer dropped, or left naming no file
+        text = moved(DEV_VERIFY)
+        layout = text[text.index("**Look at layout too.**"):].split("\n\n")[0]
+        self.assertIn("${CLAUDE_PLUGIN_ROOT}/references/settled-page.md", layout)
+        self.assertTrue(SETTLED_PAGE.is_file())
+
+    def test_the_settled_page_wait_is_bounded_and_leaves_out_endless_animations(self):
+        # gogogo#401: a wait for an animation that never ends
+        text = SETTLED_PAGE.read_text(encoding="utf-8")
+        for name in ("getAnimations", "endTime", "10 seconds", "2 more seconds"):
+            self.assertIn(name, text)
 
 
 class TakeTheCard(unittest.TestCase):
