@@ -346,14 +346,17 @@ def read_meta(path):
 def newest_time(path):
     """The latest time among the file's lines, or the earliest possible one when none can be read."""
     newest = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
-    with open(path, encoding="utf-8", errors="replace") as handle:
-        for raw in handle:
-            try:
-                record = json.loads(raw)
-            except ValueError:
-                continue
-            if isinstance(record, dict):
-                newest = max(newest, line_time(record) or newest)
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            for raw in handle:
+                try:
+                    record = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(record, dict):
+                    newest = max(newest, line_time(record) or newest)
+    except OSError:  # the other copy may open
+        pass
     return newest
 
 

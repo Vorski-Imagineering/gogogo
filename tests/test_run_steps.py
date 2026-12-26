@@ -674,6 +674,13 @@ class TestTwoCopies(StepsCase):
         self.file(project="-another").raw("{broken")
         self.in_both_orders(lambda: self.counts(SESSION, "other"), (4, 4))
 
+    def test_a_copy_that_cannot_be_opened_is_passed_over(self):
+        path = self.file(project="-b").bash(1, 2, FULL).path
+        gone = self.config / "projects" / "-a" / path.name
+        gone.parent.mkdir()
+        gone.symlink_to("nowhere")
+        self.in_both_orders(lambda: self.counts(SESSION), (1, 1))
+
     def test_a_session_with_one_file_is_not_read_for_its_times(self):
         path = self.file().say(1, "x").path
         with unittest.mock.patch.object(run_steps, "newest_time", side_effect=AssertionError):
