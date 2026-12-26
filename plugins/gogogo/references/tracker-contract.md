@@ -55,3 +55,6 @@ The shared tool also refuses a move to `tracker.columns.needs_human` unless the 
 The shared tool also has `views [--hide-closed]` and `tidy [--apply]`, which
 `/gogogo:setup` uses to keep views and cards current. They are not part of the
 contract, and a repo's own tool need not provide them.
+
+The shared tool's `list` also names, at the end of its stderr, each open issue
+that is in no column of the board; this is not part of the contract.

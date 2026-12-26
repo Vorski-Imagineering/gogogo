@@ -59,6 +59,17 @@ them in the same board read §1 already makes.
    again under rule 7. Cards the board did not list (`list` names them as
    recovered from the issue side) are taken last, and the run report names
    them in one line: `<n> card(s) the board did not list, taken last: #a, #b`.
+
+   **Open issues in no column.** The shared tool's `list` ends its stderr
+   with a line `open issues: <k> read, …`. Put that line, and the issue
+   lines under it, at the top of the run report, word for word, from the
+   last time this run read §1's list. When it names any, add: "To place
+   one, open the issue and set the board and a column under Projects; an
+   archived card is restored from the board's archive." The run adds,
+   moves, restores, archives and closes nothing for them, sends no
+   message, and never stops for them. No such line (a repo's own tool):
+   the report says "open issues not checked against the board: this
+   repo's board tool does not report them". Triage-only does the same.
 7. **Read again each time.** A row passed over as blocked is checked again
    every time §1's list is read in this run, and taken as soon as its
    blockers are out of the way: a blocker merged earlier in the same run
