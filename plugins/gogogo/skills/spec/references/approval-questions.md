@@ -16,21 +16,24 @@ Once per approval question, before it is put to anyone:
 - **Search.** `git fetch origin`, then take two or three words of the change:
   `git grep -n -i -E '<word>|<word>' origin/<base> -- '*.md'` in the checkout
   (`<base>` is `integration.base`, else the default branch), and
-  `gh search issues --repo <tracker.issues_repo> --match body <word> <word> --limit 100 --json number,title,url,author`
-  (each word on its own: quoted together they match only as a phrase),
+  `gh search issues --repo <tracker.issues_repo> --match body <word> <word> --limit 100 --json number,title,url`
+  (each word on its own: quoted together they match only as a phrase; 100
+  results means some were cut off, so add a word and search again),
   then read the `## Approvals` table of each issue that fits. A search that
   fails is said in the reply, and the question is asked. Finding nothing is
   not a failure.
 - **What counts.** A person's own answer with its date: an Approvals row whose
-  Chosen approves or refuses, in an issue whose author has write access
-  (`gh api repos/<tracker.issues_repo>/collaborators/<login>/permission -q .permission`
-  prints `admin`, `maintain` or `write`), or a dated line in a doc that says a
-  person decided it. An agent's statement, a *Decided without asking* bullet, a
+  Chosen approves or refuses, in an issue whose text was last edited by someone
+  with write access, or a dated line in a doc that says a person decided it.
+  An agent's statement, a *Decided without asking* bullet, a
   `delegated —` row, a "Post first" row and an undated line never count. The
-  newest decision wins.
+  newest decision wins. The last editor is `editor`, or `author` when it is
+  null, from
+  `gh api graphql -f query='{repository(owner:"<owner>",name:"<name>"){issue(number:<n>){author{login} editor{login}}}}'`;
+  write access is `admin`, `maintain` or `write` from
+  `gh api repos/<tracker.issues_repo>/collaborators/<login>/permission -q .permission`.
 - **It settles the question** only when it is about the same change to the same
-  thing, it covers this question's edge cases and names every test the Design
-  rewrites, and
+  thing, it covers this question's edge cases, and
   `git log --since='<its date> 00:00' --oneline origin/<base> -- <the files it is about>`
   shows nothing that changes what it rested on.
 - **Settled: do not ask.** Write it as the Approvals row: its own date, the
@@ -38,7 +41,8 @@ Once per approval question, before it is put to anyone:
   end of that cell, its Chosen and its Rejected. It licenses the Hard Stop it
   approved. A refusal settles too: the design follows it, except when this run
   is on the issue that holds the refusal: ask again. The reply after posting
-  names each row taken this way, so the person can overturn it.
+  names each row taken this way and each test the Design rewrites under it, so
+  the person can overturn it.
 - **Not settled:** ask, and open the question with what was decided, when, and
   what is different now.
 
