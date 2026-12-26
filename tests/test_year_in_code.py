@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT / "plugins" / "gogogo" / "scripts"))
 import year_in_code as yic  # noqa: E402
 
 SHAPE_KEYS = {"schema", "year", "repo", "first_commit", "started_in_year", "months", "activity", "days",
-              "survive", "churn", "people", "ai_marker", "unmerged", "delivered", "excluded"}
+              "survive", "churn", "people", "ai_marker", "unmerged", "delivered", "excluded", "imported"}
 
 
 def git(repo, *args, env=None, check=True):
@@ -575,9 +575,104 @@ class Counting(unittest.TestCase):
             "days": [], "survive": [], "churn": [], "people": [], "ai_marker": {"commits": 0, "of": 0},
             "unmerged": {"commits": 0},
             "delivered": {"available": False, "prs_merged": None, "issues_closed": None, "releases": None},
-            "excluded": []})
+            "excluded": [], "imported": []})
         self.assertEqual(yic.build_report(Path(tmp), "all")["months"],
                          [{"month": "all", "commits": 0, "active_days": 0, "added": 0, "removed": 0}])
+
+
+class FirstCommit(unittest.TestCase):
+    """A commit without a parent that brings in a lot of code is named, and the totals keep its lines."""
+
+    ADDING = "Adding this report to another repository's counts the files they share twice.\n"
+    KEPT = "Not left out: the lines of the first commit named under Highlights are counted above."
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+
+    def roots(self):
+        """The branch's commits without a parent, by date."""
+        out = git(self.dir, "log", "main", "--max-parents=0", "--format=%as %H").decode()
+        return {line.split()[0]: line.split()[1] for line in out.splitlines()}
+
+    def imported_then_changed(self):
+        first = lines_of(3000)
+        later = first.splitlines(keepends=True)[10:]
+        return snapshot(self.dir, [
+            {"date": "2026-02-01T10:00:00Z", "files": {"a.py": first}},
+            {"date": "2026-03-01T10:00:00Z", "files": {"a.py": lines_of(10, "y") + "".join(later) + lines_of(5, "z")}}])
+
+    def test_a_large_first_commit_is_named_and_stays_in_the_totals(self):
+        r = self.imported_then_changed()
+        self.assertEqual(r["imported"], [{"commit": self.roots()["2026-02-01"], "date": "2026-02-01",
+                                          "added": 3000, "surviving": 2990}])
+        self.assertEqual((total(r["churn"], "added"), total(r["churn"], "removed")), (3015, 10))
+        self.assertEqual([m["added"] for m in r["months"][1:3]], [3000, 15])
+        self.assertEqual([(x["person"], x["lines"]) for x in r["survive"]], [("Ada Lovelace", 3005)])
+        self.assertEqual(set(r["survive"][0]), {"blob", "language", "kind", "person", "lines"})
+
+    def test_a_first_commit_under_the_limit_is_not_named(self):
+        r = snapshot(self.dir, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": lines_of(2999)}}])
+        self.assertEqual(r["imported"], [])
+
+    def test_left_out_files_do_not_make_a_first_commit_large(self):
+        for path in ("node_modules/dep.js", "notes.md"):
+            with self.subTest(path), tempfile.TemporaryDirectory() as tmp:
+                r = snapshot(tmp, [{"date": "2026-02-01T10:00:00Z",
+                                    "files": {"a.py": lines_of(1000), path: lines_of(2000)}}])
+                self.assertEqual(r["imported"], [])
+
+    def test_only_commits_without_a_parent_are_named_and_every_one_of_them(self):
+        make_repo(self.dir, [
+            {"date": "2026-02-01T10:00:00Z", "files": {"a.py": "a = 1\n"}},
+            {"date": "2026-02-02T10:00:00Z", "files": {"big.py": lines_of(3000, "big")}}])
+        self.other_beginning("2026-04-01", "april", 3100)
+        self.other_beginning("2026-03-01", "march", 3000)
+        r = yic.build_report(Path(self.dir), 2026)
+        roots = self.roots()
+        self.assertEqual(r["imported"], [
+            {"commit": roots["2026-03-01"], "date": "2026-03-01", "added": 3000, "surviving": 3000},
+            {"commit": roots["2026-04-01"], "date": "2026-04-01", "added": 3100, "surviving": 3100}])
+        md = yic.render_markdown(r)
+        self.assertEqual(md.count("- **First commit:**"), 2)
+        self.assertIn("Without it: 6,101 lines added and 6,101 surviving; 3,000 of", md)
+        self.assertIn("Without it: 6,001 lines added and 6,001 surviving; 3,100 of", md)
+
+    def other_beginning(self, day, name, n):
+        env = {"GIT_AUTHOR_DATE": f"{day}T10:00:00Z", "GIT_COMMITTER_DATE": f"{day}T10:00:00Z",
+               "GIT_AUTHOR_NAME": "Ada", "GIT_AUTHOR_EMAIL": "ada@example.org",
+               "GIT_COMMITTER_NAME": "Ada", "GIT_COMMITTER_EMAIL": "ada@example.org"}
+        git(self.dir, "checkout", "-q", "--orphan", name)
+        git(self.dir, "rm", "-q", "-r", "-f", ".")
+        (Path(self.dir) / f"{name}.py").write_text(lines_of(n, name))
+        git(self.dir, "add", f"{name}.py")
+        git(self.dir, "commit", "-q", "-m", name, env=env)
+        git(self.dir, "checkout", "-q", "main")
+        git(self.dir, "merge", "-q", "--allow-unrelated-histories", "-m", "join", name, env=env)
+
+    def test_a_first_commit_is_named_only_in_the_report_of_its_year(self):
+        make_repo(self.dir, [{"date": "2025-06-01T10:00:00Z", "files": {"a.py": lines_of(3000)}},
+                             {"date": "2026-02-01T10:00:00Z", "files": {"b.py": "b = 1\n"}}])
+        self.assertEqual(yic.build_report(Path(self.dir), 2026)["imported"], [])
+        self.assertEqual([i["date"] for i in yic.build_report(Path(self.dir), "all")["imported"]], ["2025-06-01"])
+
+    def test_the_markdown_names_a_large_first_commit(self):
+        md = yic.render_markdown(self.imported_then_changed())
+        lines = md.splitlines()
+        at = next(i for i, line in enumerate(lines) if line.startswith("- **Churn:**"))
+        self.assertEqual(lines[at + 1], f"- **First commit:** `{self.roots()['2026-02-01'][:7]}` on 2026-02-01 brought in "
+                         "3,000 lines at once, which may be code from an earlier repository. Without it: 15 lines added "
+                         "and 15 surviving; 2,990 of the surviving lines came with it.")
+        self.assertTrue(md.endswith(f"\n\n{self.KEPT}\n\n{self.ADDING}"), md[-400:])
+
+    def test_the_markdown_of_a_small_start_names_no_first_commit(self):
+        r = snapshot(self.dir, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": lines_of(2999)}}])
+        md = yic.render_markdown(r)
+        self.assertNotIn("**First commit:**", md)
+        self.assertNotIn("Not left out", md)
+        self.assertTrue(md.endswith("\n\n" + self.ADDING), md[-400:])
+        self.assertNotIn(self.ADDING, yic.render_markdown(yic.build_report(Path(self.dir), 2024)))
 
 
 class BranchAndRemote(unittest.TestCase):
@@ -957,6 +1052,8 @@ FULL_MARKDOWN = (
     '|---|---:|---:|\n'
     '| minified (very long lines) | 1 | 1 |\n'
     '| dependencies and build output | 4 | 5,000 |\n'
+    '\n'
+    'Adding this report to another repository\'s counts the files they share twice.\n'
 )
 
 SPARSE_MARKDOWN = (
@@ -998,6 +1095,8 @@ SPARSE_MARKDOWN = (
     'Counted as of the branch tip. Documentation, data and other files that are not code are not counted at all.\n'
     '\n'
     'Nothing code-like was left out.\n'
+    '\n'
+    'Adding this report to another repository\'s counts the files they share twice.\n'
 )
 
 
