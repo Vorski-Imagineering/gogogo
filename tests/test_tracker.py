@@ -646,6 +646,15 @@ class UnplacedIssueTests(unittest.TestCase):
             with self.subTest(minutes=minutes):
                 self.assertEqual(self.unplaced([self.issue(2, on_board=False, minutes=minutes), placed]), expected)
 
+    def test_a_just_created_issue_does_not_hide_an_older_one(self):
+        issues = [self.issue(3, on_board=False, minutes=1), self.issue(2, on_board=False), self.issue(1, "New")]
+        self.assertEqual(self.unplaced(issues), [(2, "no card")])
+
+    def test_a_card_and_an_issue_both_read_without_a_repo_are_matched_by_number(self):
+        issue, listed = self.issue(2, on_board=False), card(2, "two", "New")
+        issue["repository"] = listed["content"]["repository"] = None
+        self.assertEqual(self.unplaced([issue], [listed]), [])
+
     def test_a_card_in_no_column_and_an_archived_card_are_named(self):
         issues = [self.issue(1), self.issue(2, "Done", archived=True), self.issue(3, "New")]
         self.assertEqual(self.unplaced(issues, [card(1, "one", None), card(3, "three", "New")]),
@@ -734,6 +743,11 @@ class UnplacedIssueTests(unittest.TestCase):
     def test_list_without_the_cross_check_does_not_claim_it(self):
         _, _, err, _ = self.list_board([card(1, "one", "New")], [], "--no-crosscheck")
         self.assertNotIn("open issues:", err)
+
+    def test_reading_without_the_cross_check_gives_no_unplaced_issues(self):
+        with mock.patch.object(board, "graphql", side_effect=[page([card(1, "one", "New")], total=1)]):
+            *_, unplaced, open_count = board.read_cards(crosscheck=False)
+        self.assertEqual((unplaced, open_count), ([], 0))
 
 
 class IssueSideCrossCheckTests(unittest.TestCase):
