@@ -612,6 +612,13 @@ class FirstCommit(unittest.TestCase):
         self.assertEqual([(x["person"], x["lines"]) for x in r["survive"]], [("Ada Lovelace", 3005)])
         self.assertEqual(set(r["survive"][0]), {"blob", "language", "kind", "person", "lines"})
 
+    def test_a_first_commit_is_counted_over_all_its_files(self):
+        r = snapshot(self.dir, [
+            {"date": "2026-02-01T10:00:00Z", "files": {"a.py": lines_of(2000), "tests/t.py": lines_of(1000, "t")}},
+            {"date": "2026-03-01T10:00:00Z", "files": {"b.py": lines_of(7, "b")}}])
+        self.assertEqual([(i["added"], i["surviving"]) for i in r["imported"]], [(3000, 3000)])
+        self.assertIn("Without it: 7 lines added and 7 surviving; 3,000 of", yic.render_markdown(r))
+
     def test_a_first_commit_under_the_limit_is_not_named(self):
         r = snapshot(self.dir, [{"date": "2026-02-01T10:00:00Z", "files": {"a.py": lines_of(2999)}}])
         self.assertEqual(r["imported"], [])
